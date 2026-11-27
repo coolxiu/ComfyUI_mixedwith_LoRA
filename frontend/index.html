@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ComfyUI + LoRA Studio</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <h1>ComfyUI + LoRA Studio</h1>
+      <span class="tag">RTX 5080 16GB Workbench</span>
+    </div>
+    <div class="status-pills">
+      <span id="gpu-pill" class="pill pill-idle">GPU: Idle</span>
+      <span id="comfy-pill" class="pill pill-muted">ComfyUI: Checking...</span>
+      <span id="mode-pill" class="pill pill-mock">Mock Mode</span>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="datasets">1. 数据集 &amp; 打标</button>
+    <button class="tab" data-tab="training">2. LoRA 训练</button>
+    <button class="tab" data-tab="loras">3. LoRA 资产库</button>
+    <button class="tab" data-tab="generate">4. 生图 &amp; 权重对比</button>
+  </nav>
+
+  <main class="container">
+    <!-- TAB 1: DATASETS -->
+    <section id="tab-datasets" class="panel active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>新建数据集</h2>
+          <form id="create-dataset-form" class="form-stack">
+            <label>名称 <input type="text" id="ds-name" placeholder="例如：赛博水墨风格" required /></label>
+            <label>触发词 (Trigger Word) <input type="text" id="ds-trigger" placeholder="例如：inkcyb" /></label>
+            <label>目标底模架构
+              <select id="ds-family">
+                <option value="sdxl">SDXL (16GB 推荐入门)</option>
+                <option value="flux">Flux.1 FP8 (16GB 低显存预设)</option>
+              </select>
+            </label>
+            <button type="submit" class="btn primary">创建数据集</button>
+          </form>
+
+          <h3 class="mt">已有数据集</h3>
+          <div id="dataset-list" class="list-stack"></div>
+        </div>
+
+        <div class="card">
+          <div class="row-between">
+            <h2 id="selected-ds-title">选择一个数据集管理图片与打标</h2>
+            <button id="apply-trigger-btn" class="btn secondary" disabled>批量前置触发词</button>
+          </div>
+          <div class="upload-bar">
+            <input type="file" id="ds-image-input" accept="image/png,image/jpeg,image/webp" multiple disabled />
+            <button id="upload-images-btn" class="btn primary" disabled>上传图片</button>
+          </div>
+          <div id="dataset-images" class="image-caption-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: TRAINING -->
+    <section id="tab-training" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>启动 LoRA 微调任务</h2>
+          <form id="start-train-form" class="form-stack">
+            <label>任务名称 <input type="text" id="tr-name" placeholder="例如：inkcyb_v1" required /></label>
+            <label>选择数据集 <select id="tr-dataset" required></select></label>
+            <label>训练引擎
+              <select id="tr-backend">
+                <option value="mock">Mock 模拟器（零显卡联调）</option>
+                <option value="ai_toolkit">ai-toolkit（Flux.1 FP8 / SDXL）</option>
+                <option value="kohya">kohya_ss / sd-scripts（SDXL）</option>
+              </select>
+            </label>
+            <label>16GB 预设模板 <select id="tr-preset"></select></label>
+            <label>基座模型 (HuggingFace ID 或本地路径)
+              <input type="text" id="tr-base-model" value="stabilityai/stable-diffusion-xl-base-1.0" required />
+            </label>
+            <div class="row-3">
+              <label>步数 (Steps) <input type="number" id="tr-steps" value="800" min="10" /></label>
+              <label>学习率 (LR) <input type="number" id="tr-lr" value="0.0001" step="0.00001" /></label>
+              <label>LoRA Rank <input type="number" id="tr-rank" value="16" min="4" max="128" /></label>
+            </div>
+            <button type="submit" class="btn primary">启动训练（自动释放 ComfyUI 显存）</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="row-between">
+            <h2>训练任务与实时日志</h2>
+            <button id="refresh-jobs-btn" class="btn secondary">刷新</button>
+          </div>
+          <div id="training-jobs-list" class="list-stack"></div>
+          <h3 class="mt">实时日志流</h3>
+          <pre id="train-log-box" class="log-box">选择一个训练任务查看实时日志...</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: LORAS -->
+    <section id="tab-loras" class="panel">
+      <div class="card">
+        <div class="row-between">
+          <h2>已同步到 ComfyUI 的 LoRA 列表</h2>
+          <button id="scan-loras-btn" class="btn secondary">扫描 ComfyUI LoRA 目录</button>
+        </div>
+        <div id="lora-list" class="lora-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: GENERATE -->
+    <section id="tab-generate" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>工作流生图 &amp; 权重强度对比</h2>
+          <form id="generate-form" class="form-stack">
+            <label>ComfyUI 工作流模板 <select id="gen-template"></select></label>
+            <label>选择 LoRA <select id="gen-lora"></select></label>
+            <label>正向提示词 (Prompt)
+              <textarea id="gen-prompt" rows="3" placeholder="输入提示词，记得带上触发词..." required></textarea>
+            </label>
+            <label>负向提示词 (Negative Prompt)
+              <input type="text" id="gen-neg" placeholder="lowres, blurry, bad anatomy" />
+            </label>
+            <div class="row-3">
+              <label>Seed <input type="number" id="gen-seed" value="42" /></label>
+              <label>Steps <input type="number" id="gen-steps" value="20" /></label>
+              <label>单次权重 <input type="number" id="gen-strength" value="0.8" step="0.05" min="0" max="2" /></label>
+            </div>
+            <label>Strength Sweep 多权重横向对比（逗号分隔，留空则仅出单图）
+              <input type="text" id="gen-sweep" value="0.4, 0.7, 1.0" placeholder="例如：0.4, 0.7, 1.0" />
+            </label>
+            <button type="submit" class="btn primary">运行 ComfyUI 工作流</button>
+          </form>
+
+          <hr class="divider" />
+          <h3>导入自定义工作流模板 (.json)</h3>
+          <div class="upload-bar">
+            <input type="file" id="tpl-upload-input" accept=".json" />
+            <button id="tpl-upload-btn" class="btn secondary">上传模板</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>生成结果与对比图</h2>
+          <div id="generation-results" class="gen-results"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

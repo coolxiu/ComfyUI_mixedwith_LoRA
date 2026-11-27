@@ -1,0 +1,370 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import textwrap
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import httpx
+from PIL import Image, ImageDraw
+
+from backend.core.config import AppConfig
+from backend.core.gpu_lock import SingleGPULock
+from backend.db.database import Database
+from backend.db.models import GeneratedImageItem, GenerationCreate, GenerationJobOut
+from backend.services.dataset_service import sanitize_filename
+from backend.services.lora_sync import LoRASyncService
+
+PLACEHOLDER_PATTERN = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
+
+
+def substitute_placeholders(obj: Any, values: Dict[str, Any]) -> Any:
+    """Safely substitute {{KEY}} placeholders inside a parsed JSON tree.
+
+    If a string value is an exact placeholder like '{{SEED}}', it is replaced
+    with the typed value (int/float/str). If embedded inside a longer string,
+    it is interpolated as a string without breaking JSON encoding.
+    """
+    if isinstance(obj, dict):
+        return {k: substitute_placeholders(v, values) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [substitute_placeholders(item, values) for item in obj]
+    if isinstance(obj, str):
+        exact = re.fullmatch(r"\{\{([A-Z0-9_]+)\}\}", obj)
+        if exact and exact.group(1) in values:
+            return values[exact.group(1)]
+
+        def _repl(match: re.Match) -> str:
+            key = match.group(1)
+            return str(values[key]) if key in values else match.group(0)
+
+        return PLACEHOLDER_PATTERN.sub(_repl, obj)
+    return obj
+
+
+def extract_placeholders(obj: Any) -> List[str]:
+    found: set = set()
+
+    def _walk(node: Any) -> None:
+        if isinstance(node, dict):
+            for v in node.values():
+                _walk(v)
+        elif isinstance(node, list):
+            for item in node:
+                _walk(item)
+        elif isinstance(node, str):
+            for m in PLACEHOLDER_PATTERN.findall(node):
+                found.add(m)
+
+    _walk(obj)
+    return sorted(found)
+
+
+class ComfyUIClient:
+    def __init__(
+        self,
+        cfg: AppConfig,
+        db: Database,
+        gpu_lock: SingleGPULock,
+        lora_sync: LoRASyncService,
+        workflows_dir: Optional[Path] = None,
+        data_dir: Optional[Path] = None,
+    ) -> None:
+        self.cfg = cfg
+        self.db = db
+        self.gpu_lock = gpu_lock
+        self.lora_sync = lora_sync
+        self.workflows_dir = Path(workflows_dir or cfg.resolve_path(cfg.storage.workflows_dir))
+        self.workflows_dir.mkdir(parents=True, exist_ok=True)
+        self.outputs_dir = Path(data_dir or cfg.resolve_path(cfg.storage.data_dir)) / "outputs"
+        self.outputs_dir.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def base_url(self) -> str:
+        return self.cfg.comfyui.base_url.rstrip("/")
+
+    async def check_health(self) -> Dict[str, Any]:
+        if self.cfg.comfyui.mock_mode:
+            return {"reachable": True, "mock_mode": True, "base_url": self.base_url}
+        try:
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                r = await client.get(f"{self.base_url}/system_stats")
+                return {
+                    "reachable": r.status_code == 200,
+                    "mock_mode": False,
+                    "base_url": self.base_url,
+                }
+        except Exception:
+            return {"reachable": False, "mock_mode": False, "base_url": self.base_url}
+
+    async def get_queue(self) -> Optional[Dict[str, Any]]:
+        if self.cfg.comfyui.mock_mode:
+            return {"queue_running": [], "queue_pending": []}
+        try:
+            async with httpx.AsyncClient(timeout=3.0) as client:
+                r = await client.get(f"{self.base_url}/queue")
+                r.raise_for_status()
+                return r.json()
+        except Exception:
+            return None
+
+    async def free_memory(self) -> bool:
+        if self.cfg.comfyui.mock_mode:
+            return True
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                r = await client.post(
+                    f"{self.base_url}/free",
+                    json={"unload_models": True, "free_memory": True},
+                )
+                return r.status_code == 200
+        except Exception:
+            return False
+
+    def list_templates(self) -> List[Dict[str, Any]]:
+        items: List[Dict[str, Any]] = []
+        for p in sorted(self.workflows_dir.glob("*.json")):
+            try:
+                parsed = json.loads(p.read_text(encoding="utf-8"))
+                placeholders = extract_placeholders(parsed)
+            except Exception:
+                placeholders = []
+            items.append({"name": p.name, "placeholders": placeholders})
+        return items
+
+    def save_template(self, filename: str, raw_content: bytes) -> Dict[str, Any]:
+        safe_name = sanitize_filename(filename)
+        if not safe_name.lower().endswith(".json"):
+            raise ValueError("Workflow template must be a .json file")
+        try:
+            parsed = json.loads(raw_content.decode("utf-8"))
+        except Exception as e:
+            raise ValueError(f"Invalid JSON workflow template: {e}")
+        if not isinstance(parsed, dict) or not parsed:
+            raise ValueError("Workflow template must be a non-empty JSON object")
+
+        dest = self.workflows_dir / safe_name
+        dest.write_text(json.dumps(parsed, indent=2, ensure_ascii=False), encoding="utf-8")
+        return {"name": safe_name, "placeholders": extract_placeholders(parsed)}
+
+    def render_workflow(self, template_name: str, values: Dict[str, Any]) -> Dict[str, Any]:
+        safe_name = sanitize_filename(template_name)
+        tpl_path = self.workflows_dir / safe_name
+        if not tpl_path.exists():
+            raise FileNotFoundError(f"Workflow template not found: {safe_name}")
+        parsed = json.loads(tpl_path.read_text(encoding="utf-8"))
+        return substitute_placeholders(parsed, values)
+
+    def _render_mock_png(
+        self,
+        out_path: Path,
+        prompt: str,
+        lora_name: str,
+        strength: float,
+        seed: int,
+        template_name: str,
+    ) -> None:
+        # Color shifts subtly with LoRA strength so strength sweeps are visually distinct
+        accent_r = min(230, max(35, int(60 + strength * 120)))
+        accent_g = min(210, max(45, int(110 + (1.0 - min(strength, 1.0)) * 70)))
+        accent_b = 175
+        img = Image.new("RGB", (512, 512), color=(24, 26, 36))
+        draw = ImageDraw.Draw(img)
+        draw.rectangle([16, 16, 496, 496], outline=(accent_r, accent_g, accent_b), width=4)
+        draw.rectangle([28, 28, 484, 118], fill=(accent_r, accent_g, accent_b))
+        draw.text((44, 44), "ComfyUI + LoRA Studio (MOCK PREVIEW)", fill=(255, 255, 255))
+        draw.text((44, 74), f"Template: {template_name}", fill=(240, 244, 255))
+
+        lines = [
+            f"LoRA: {lora_name or 'None'}",
+            f"Strength: {strength:.2f}   |   Seed: {seed}",
+            "",
+            "Prompt:",
+            *textwrap.wrap(prompt, width=48)[:8],
+        ]
+        y = 144
+        for line in lines:
+            draw.text((40, y), line, fill=(225, 232, 245))
+            y += 28
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        img.save(out_path, format="PNG")
+
+    async def _run_live_comfy(self, workflow: Dict[str, Any], job_dir: Path, suffix: str) -> tuple:
+        client_id = uuid.uuid4().hex
+        async with httpx.AsyncClient(timeout=180.0) as client:
+            resp = await client.post(
+                f"{self.base_url}/prompt",
+                json={"prompt": workflow, "client_id": client_id},
+            )
+            resp.raise_for_status()
+            prompt_id = resp.json()["prompt_id"]
+
+            # Poll /history/{prompt_id} until outputs appear
+            for _ in range(360):
+                hist_resp = await client.get(f"{self.base_url}/history/{prompt_id}")
+                hist_resp.raise_for_status()
+                hist = hist_resp.json()
+                if prompt_id in hist:
+                    outputs = hist[prompt_id].get("outputs", {})
+                    saved_files: List[str] = []
+                    for node_out in outputs.values():
+                        for idx, img_meta in enumerate(node_out.get("images", [])):
+                            params = {
+                                "filename": img_meta["filename"],
+                                "subfolder": img_meta.get("subfolder", ""),
+                                "type": img_meta.get("type", "output"),
+                            }
+                            view_resp = await client.get(f"{self.base_url}/view", params=params)
+                            view_resp.raise_for_status()
+                            local_name = f"{suffix}_{idx}_{img_meta['filename']}"
+                            (job_dir / local_name).write_bytes(view_resp.content)
+                            saved_files.append(local_name)
+                    return prompt_id, saved_files
+                await asyncio.sleep(0.5)
+        raise TimeoutError("Timed out waiting for ComfyUI generation result")
+
+    def _row_to_out(self, row: Dict[str, Any]) -> GenerationJobOut:
+        imgs = [GeneratedImageItem(**i) for i in json.loads(row.get("output_images_json") or "[]")]
+        return GenerationJobOut(
+            id=row["id"],
+            lora_id=row["lora_id"],
+            template_name=row["template_name"],
+            prompt=row["prompt"],
+            negative_prompt=row["negative_prompt"],
+            lora_strength=row["lora_strength"],
+            seed=row["seed"],
+            steps=row["steps"],
+            status=row["status"],
+            output_images=imgs,
+            comfy_prompt_id=row["comfy_prompt_id"],
+            error_message=row["error_message"],
+            created_at=row["created_at"],
+        )
+
+    def list_jobs(self) -> List[GenerationJobOut]:
+        rows = self.db.fetchall("SELECT * FROM generation_jobs ORDER BY created_at DESC LIMIT 50")
+        return [self._row_to_out(r) for r in rows]
+
+    async def generate(self, payload: GenerationCreate) -> GenerationJobOut:
+        lora_filename = ""
+        if payload.lora_id:
+            lora = self.lora_sync.get_lora(payload.lora_id)
+            if not lora:
+                raise KeyError(f"LoRA not found: {payload.lora_id}")
+            lora_filename = lora.filename
+
+        strengths = payload.strength_sweep if payload.strength_sweep else [payload.lora_strength]
+        # Validate template upfront before acquiring GPU lock
+        self.render_workflow(
+            payload.template_name,
+            {
+                "PROMPT": payload.prompt,
+                "NEGATIVE_PROMPT": payload.negative_prompt,
+                "LORA_NAME": lora_filename,
+                "LORA_STRENGTH": strengths[0],
+                "SEED": payload.seed,
+                "STEPS": payload.steps,
+            },
+        )
+
+        job_id = f"gen_{uuid.uuid4().hex[:10]}"
+        await self.gpu_lock.acquire("generating", job_id)
+        now = datetime.now(timezone.utc).isoformat()
+        job_dir = (self.outputs_dir / job_id).resolve()
+        job_dir.mkdir(parents=True, exist_ok=True)
+
+        self.db.execute(
+            """
+            INSERT INTO generation_jobs (
+                id, lora_id, template_name, prompt, negative_prompt,
+                lora_strength, seed, steps, status, output_images_json,
+                comfy_prompt_id, error_message, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                job_id,
+                payload.lora_id,
+                payload.template_name,
+                payload.prompt,
+                payload.negative_prompt,
+                strengths[0],
+                payload.seed,
+                payload.steps,
+                "running",
+                "[]",
+                "",
+                "",
+                now,
+            ),
+        )
+
+        try:
+            images_out: List[Dict[str, Any]] = []
+            last_prompt_id = ""
+            for idx, strength in enumerate(strengths):
+                rendered = self.render_workflow(
+                    payload.template_name,
+                    {
+                        "PROMPT": payload.prompt,
+                        "NEGATIVE_PROMPT": payload.negative_prompt,
+                        "LORA_NAME": lora_filename,
+                        "LORA_STRENGTH": float(strength),
+                        "SEED": int(payload.seed),
+                        "STEPS": int(payload.steps),
+                    },
+                )
+                if self.cfg.comfyui.mock_mode:
+                    fname = f"s{idx}_{strength:.2f}.png"
+                    self._render_mock_png(
+                        job_dir / fname,
+                        prompt=payload.prompt,
+                        lora_name=lora_filename,
+                        strength=float(strength),
+                        seed=payload.seed,
+                        template_name=payload.template_name,
+                    )
+                    last_prompt_id = f"mock_{job_id}_{idx}"
+                    images_out.append(
+                        {
+                            "filename": fname,
+                            "url": f"/media/outputs/{job_id}/{fname}",
+                            "lora_strength": float(strength),
+                            "seed": payload.seed,
+                        }
+                    )
+                else:
+                    prompt_id, saved = await self._run_live_comfy(rendered, job_dir, f"s{idx}_{strength:.2f}")
+                    last_prompt_id = prompt_id
+                    for fname in saved:
+                        images_out.append(
+                            {
+                                "filename": fname,
+                                "url": f"/media/outputs/{job_id}/{fname}",
+                                "lora_strength": float(strength),
+                                "seed": payload.seed,
+                            }
+                        )
+
+            self.db.execute(
+                """
+                UPDATE generation_jobs
+                SET status = ?, output_images_json = ?, comfy_prompt_id = ?
+                WHERE id = ?
+                """,
+                ("completed", json.dumps(images_out), last_prompt_id, job_id),
+            )
+        except Exception as exc:
+            self.db.execute(
+                "UPDATE generation_jobs SET status = ?, error_message = ? WHERE id = ?",
+                ("failed", str(exc), job_id),
+            )
+            raise
+        finally:
+            await self.gpu_lock.release(job_id)
+
+        row = self.db.fetchone("SELECT * FROM generation_jobs WHERE id = ?", (job_id,))
+        return self._row_to_out(row)  # type: ignore[arg-type]

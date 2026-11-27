@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+from pathlib import Path
+import pytest
+
+from backend.db.database import Database
+from backend.db.models import DatasetCreate
+from backend.services.dataset_service import DatasetService
+
+
+def test_dataset_crud_and_captions(tmp_path: Path):
+    db = Database(tmp_path / "studio.db")
+    svc = DatasetService(db, tmp_path / "data")
+
+    ds = svc.create_dataset(DatasetCreate(name="Cyberpunk Cat", trigger_word="cybcat", base_model_family="flux"))
+    assert ds.image_count == 0
+
+    img = svc.add_image(ds.id, "01.png", b"\x89PNG\r\n\x1a\nfake", caption="a cat in neon rain")
+    assert img.filename == "01.png"
+    assert img.caption == "a cat in neon rain"
+    assert svc.get_dataset(ds.id).image_count == 1
+
+    updated = svc.update_caption(ds.id, "01.png", "a fluffy cat in neon rain")
+    assert updated.caption == "a fluffy cat in neon rain"
+
+    res = svc.apply_trigger_word(ds.id)
+    assert res["updated"] == 1
+    imgs = svc.list_images(ds.id)
+    assert imgs[0].caption == "cybcat, a fluffy cat in neon rain"
+
+    # Re-applying should be idempotent
+    res2 = svc.apply_trigger_word(ds.id)
+    assert res2["updated"] == 0
+
+    assert svc.delete_dataset(ds.id) is True
+    assert svc.get_dataset(ds.id) is None
+
+
+def test_dataset_rejects_path_traversal(tmp_path: Path):
+    db = Database(tmp_path / "studio.db")
+    svc = DatasetService(db, tmp_path / "data")
+    ds = svc.create_dataset(DatasetCreate(name="Safe", trigger_word="safe"))
+
+    with pytest.raises(ValueError):
+        svc.add_image(ds.id, "../evil.png", b"123")
+    with pytest.raises(ValueError):
+        svc.add_image(ds.id, "sub/evil.png", b"123")
+    with pytest.raises(ValueError):
+        svc.add_image(ds.id, "script.exe", b"123")

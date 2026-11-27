@@ -1,0 +1,15 @@
+# Starter LoRA preset for SDXL on a single RTX 5080 (16GB VRAM)
+name: sdxl_16gb
+base_model_family: sdxl
+default_base_model: "stabilityai/stable-diffusion-xl-base-1.0"
+resolution: 1024
+batch_size: 1
+gradient_accumulation_steps: 2
+gradient_checkpointing: true
+mixed_precision: "bf16"
+optimizer: "adamw8bit"
+learning_rate: 0.0001
+steps: 800
+lora_rank: 16
+lora_alpha: 16
+save_every: 200

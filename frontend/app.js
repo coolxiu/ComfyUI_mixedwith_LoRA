@@ -1,0 +1,422 @@
+let selectedDatasetId = null;
+let presetsCache = [];
+let logEventSource = null;
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 3200);
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, options);
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      detail = body.detail || JSON.stringify(body);
+    } catch (_) {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+// Tab switching
+document.querySelectorAll(".tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+  });
+});
+
+// System & GPU status polling
+async function refreshStatus() {
+  try {
+    const s = await api("/api/system/status");
+    const gpuPill = document.getElementById("gpu-pill");
+    gpuPill.textContent = `GPU: ${s.gpu.status}${s.gpu.active_job_id ? ` (${s.gpu.active_job_id})` : ""}`;
+    gpuPill.className = `pill ${s.gpu.status === "idle" ? "pill-idle" : "pill-busy"}`;
+
+    const comfyPill = document.getElementById("comfy-pill");
+    comfyPill.textContent = s.comfyui.reachable ? "ComfyUI: Connected" : "ComfyUI: Offline";
+    comfyPill.className = `pill ${s.comfyui.reachable ? "pill-idle" : "pill-muted"}`;
+
+    const modePill = document.getElementById("mode-pill");
+    modePill.textContent = s.comfyui.mock_mode ? "Mock Mode" : "Live 5080 Mode";
+    modePill.className = `pill ${s.comfyui.mock_mode ? "pill-mock" : "pill-idle"}`;
+  } catch (_) {}
+}
+
+// Datasets
+async function refreshDatasets() {
+  const list = await api("/api/datasets");
+  const container = document.getElementById("dataset-list");
+  const trSelect = document.getElementById("tr-dataset");
+  container.innerHTML = "";
+  trSelect.innerHTML = "";
+
+  list.forEach((ds) => {
+    const item = document.createElement("div");
+    item.className = `list-item ${ds.id === selectedDatasetId ? "selected" : ""}`;
+    item.innerHTML = `
+      <div>
+        <strong>${ds.name}</strong>
+        <div class="item-meta">${ds.base_model_family.toUpperCase()} · 触发词: ${ds.trigger_word || "无"} · ${ds.image_count} 张图</div>
+      </div>
+      <button class="btn danger" data-del="${ds.id}">删</button>
+    `;
+    item.addEventListener("click", (e) => {
+      if (e.target.dataset.del) return;
+      selectDataset(ds);
+    });
+    item.querySelector("[data-del]").addEventListener("click", async () => {
+      await api(`/api/datasets/${ds.id}`, { method: "DELETE" });
+      if (selectedDatasetId === ds.id) selectedDatasetId = null;
+      showToast("已删除数据集");
+      refreshDatasets();
+    });
+    container.appendChild(item);
+
+    const opt = document.createElement("option");
+    opt.value = ds.id;
+    opt.textContent = `${ds.name} (${ds.base_model_family}, ${ds.image_count}张)`;
+    trSelect.appendChild(opt);
+  });
+}
+
+async function selectDataset(ds) {
+  selectedDatasetId = ds.id;
+  document.getElementById("selected-ds-title").textContent = `数据集: ${ds.name} (触发词: ${ds.trigger_word || "无"})`;
+  document.getElementById("ds-image-input").disabled = false;
+  document.getElementById("upload-images-btn").disabled = false;
+  document.getElementById("apply-trigger-btn").disabled = false;
+  await refreshDatasets();
+  await loadDatasetImages(ds.id);
+}
+
+async function loadDatasetImages(dsId) {
+  const imgs = await api(`/api/datasets/${dsId}/images`);
+  const grid = document.getElementById("dataset-images");
+  grid.innerHTML = imgs.length ? "" : '<div class="item-meta">暂无图片，请上传训练图。</div>';
+  imgs.forEach((img) => {
+    const card = document.createElement("div");
+    card.className = "img-card";
+    card.innerHTML = `
+      <img src="${img.image_url}" alt="${img.filename}" />
+      <div class="item-meta">${img.filename}</div>
+      <textarea rows="2">${img.caption}</textarea>
+      <button class="btn secondary">保存打标</button>
+    `;
+    card.querySelector("button").addEventListener("click", async () => {
+      const cap = card.querySelector("textarea").value;
+      await api(`/api/datasets/${dsId}/images/${encodeURIComponent(img.filename)}/caption`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ caption: cap }),
+      });
+      showToast(`已保存 ${img.filename} 的打标`);
+    });
+    grid.appendChild(card);
+  });
+}
+
+document.getElementById("create-dataset-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const ds = await api("/api/datasets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: document.getElementById("ds-name").value,
+        trigger_word: document.getElementById("ds-trigger").value,
+        base_model_family: document.getElementById("ds-family").value,
+      }),
+    });
+    document.getElementById("ds-name").value = "";
+    showToast(`数据集「${ds.name}」创建成功`);
+    await selectDataset(ds);
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById("upload-images-btn").addEventListener("click", async () => {
+  const input = document.getElementById("ds-image-input");
+  if (!selectedDatasetId || !input.files.length) return;
+  const fd = new FormData();
+  for (const f of input.files) fd.append("files", f);
+  try {
+    await api(`/api/datasets/${selectedDatasetId}/images`, { method: "POST", body: fd });
+    input.value = "";
+    showToast("图片上传成功");
+    await refreshDatasets();
+    await loadDatasetImages(selectedDatasetId);
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById("apply-trigger-btn").addEventListener("click", async () => {
+  if (!selectedDatasetId) return;
+  const res = await api(`/api/datasets/${selectedDatasetId}/apply-trigger`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  showToast(`已批量更新 ${res.updated} 条打标`);
+  await loadDatasetImages(selectedDatasetId);
+});
+
+// Training
+async function loadPresets() {
+  presetsCache = await api("/api/training/presets");
+  const sel = document.getElementById("tr-preset");
+  sel.innerHTML = "";
+  presetsCache.forEach((p) => {
+    const opt = document.createElement("option");
+    opt.value = p.name;
+    opt.textContent = `${p.name} (${p.base_model_family})`;
+    sel.appendChild(opt);
+  });
+  sel.addEventListener("change", () => {
+    const found = presetsCache.find((p) => p.name === sel.value);
+    if (found) {
+      if (found.default_base_model) document.getElementById("tr-base-model").value = found.default_base_model;
+      if (found.steps) document.getElementById("tr-steps").value = found.steps;
+      if (found.learning_rate) document.getElementById("tr-lr").value = found.learning_rate;
+      if (found.lora_rank) document.getElementById("tr-rank").value = found.lora_rank;
+    }
+  });
+}
+
+async function refreshTrainingJobs() {
+  const jobs = await api("/api/training/jobs");
+  const list = document.getElementById("training-jobs-list");
+  list.innerHTML = jobs.length ? "" : '<div class="item-meta">暂无训练任务</div>';
+  jobs.forEach((j) => {
+    const div = document.createElement("div");
+    div.className = "list-item";
+    div.innerHTML = `
+      <div>
+        <strong>${j.name}</strong> <span class="tag">${j.trainer_backend}</span>
+        <div class="item-meta">状态: ${j.status} · 进度: ${j.progress}% ${j.error_message ? "· " + j.error_message : ""}</div>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button class="btn secondary" data-log="${j.id}">日志</button>
+        ${j.status === "running" ? `<button class="btn danger" data-cancel="${j.id}">取消</button>` : ""}
+      </div>
+    `;
+    div.querySelector("[data-log]").addEventListener("click", () => streamLogs(j.id));
+    const cancelBtn = div.querySelector("[data-cancel]");
+    if (cancelBtn) {
+      cancelBtn.addEventListener("click", async () => {
+        await api(`/api/training/jobs/${j.id}/cancel`, { method: "POST" });
+        showToast("已取消训练任务并释放 GPU 锁");
+        refreshTrainingJobs();
+        refreshStatus();
+      });
+    }
+    list.appendChild(div);
+  });
+}
+
+function streamLogs(jobId) {
+  if (logEventSource) logEventSource.close();
+  const box = document.getElementById("train-log-box");
+  box.textContent = `--- Connecting logs for ${jobId} ---\n`;
+  logEventSource = new EventSource(`/api/training/jobs/${jobId}/logs`);
+  logEventSource.onmessage = (e) => {
+    box.textContent += e.data + "\n";
+    box.scrollTop = box.scrollHeight;
+  };
+  logEventSource.addEventListener("done", (e) => {
+    box.textContent += `--- Job finished: ${e.data} ---\n`;
+    logEventSource.close();
+    refreshTrainingJobs();
+    refreshLoras();
+    refreshStatus();
+  });
+}
+
+document.getElementById("start-train-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const job = await api("/api/training/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: document.getElementById("tr-name").value,
+        dataset_id: document.getElementById("tr-dataset").value,
+        trainer_backend: document.getElementById("tr-backend").value,
+        preset_name: document.getElementById("tr-preset").value,
+        base_model: document.getElementById("tr-base-model").value,
+        steps: parseInt(document.getElementById("tr-steps").value, 10),
+        learning_rate: parseFloat(document.getElementById("tr-lr").value),
+        lora_rank: parseInt(document.getElementById("tr-rank").value, 10),
+      }),
+    });
+    showToast(`训练任务 ${job.name} 已启动`);
+    refreshTrainingJobs();
+    refreshStatus();
+    streamLogs(job.id);
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById("refresh-jobs-btn").addEventListener("click", refreshTrainingJobs);
+
+// LoRAs
+async function refreshLoras() {
+  const loras = await api("/api/loras");
+  const container = document.getElementById("lora-list");
+  const genSel = document.getElementById("gen-lora");
+  container.innerHTML = loras.length ? "" : '<div class="item-meta">暂无 LoRA，完成训练后会自动同步到这里。</div>';
+  genSel.innerHTML = '<option value="">不使用 LoRA（仅底模）</option>';
+
+  loras.forEach((l) => {
+    const card = document.createElement("div");
+    card.className = "list-item";
+    card.style.flexDirection = "column";
+    card.style.alignItems = "stretch";
+    card.innerHTML = `
+      <div><strong>${l.name}</strong> <span class="tag">${l.base_model_family}</span></div>
+      <div class="item-meta">文件: ${l.filename}</div>
+      <div class="item-meta">触发词: ${l.trigger_word || "无"}</div>
+      <div style="display:flex;gap:8px;margin-top:8px;">
+        <button class="btn primary" data-use="${l.id}">去生图测试</button>
+        <button class="btn danger" data-del="${l.id}">删除</button>
+      </div>
+    `;
+    card.querySelector("[data-use]").addEventListener("click", () => {
+      document.getElementById("gen-lora").value = l.id;
+      if (l.trigger_word) {
+        const promptEl = document.getElementById("gen-prompt");
+        if (!promptEl.value.includes(l.trigger_word)) {
+          promptEl.value = `${l.trigger_word}, ${promptEl.value}`.trim().replace(/,$/, "");
+        }
+      }
+      document.querySelector('[data-tab="generate"]').click();
+    });
+    card.querySelector("[data-del]").addEventListener("click", async () => {
+      await api(`/api/loras/${l.id}`, { method: "DELETE" });
+      showToast("已删除 LoRA");
+      refreshLoras();
+    });
+    container.appendChild(card);
+
+    const opt = document.createElement("option");
+    opt.value = l.id;
+    opt.textContent = `${l.name} (${l.filename})`;
+    genSel.appendChild(opt);
+  });
+}
+
+document.getElementById("scan-loras-btn").addEventListener("click", async () => {
+  const res = await api("/api/loras/scan", { method: "POST" });
+  showToast(`扫描完成，新导入 ${res.added} 个 LoRA`);
+  refreshLoras();
+});
+
+// Generation
+async function refreshTemplates() {
+  const tpls = await api("/api/generation/templates");
+  const sel = document.getElementById("gen-template");
+  sel.innerHTML = "";
+  tpls.forEach((t) => {
+    const opt = document.createElement("option");
+    opt.value = t.name;
+    opt.textContent = `${t.name} (${t.placeholders.length} 个占位符)`;
+    sel.appendChild(opt);
+  });
+}
+
+async function refreshGenerations() {
+  const jobs = await api("/api/generation/jobs");
+  const box = document.getElementById("generation-results");
+  box.innerHTML = jobs.length ? "" : '<div class="item-meta">暂无生图记录</div>';
+  jobs.forEach((j) => {
+    const wrap = document.createElement("div");
+    wrap.className = "list-item";
+    wrap.style.flexDirection = "column";
+    wrap.style.alignItems = "stretch";
+    const imgsHtml = j.output_images
+      .map(
+        (img) => `
+        <div class="sweep-card">
+          <img src="${img.url}" alt="${img.filename}" />
+          <div class="item-meta">Strength: ${img.lora_strength} · Seed: ${img.seed}</div>
+        </div>`
+      )
+      .join("");
+    wrap.innerHTML = `
+      <div><strong>${j.prompt}</strong></div>
+      <div class="item-meta">模板: ${j.template_name} · 状态: ${j.status}</div>
+      <div class="sweep-grid">${imgsHtml}</div>
+    `;
+    box.appendChild(wrap);
+  });
+}
+
+document.getElementById("generate-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const sweepRaw = document.getElementById("gen-sweep").value.trim();
+  let sweep = null;
+  if (sweepRaw) {
+    sweep = sweepRaw.split(",").map((v) => parseFloat(v.trim())).filter((v) => !Number.isNaN(v));
+  }
+  try {
+    await api("/api/generation/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        template_name: document.getElementById("gen-template").value,
+        lora_id: document.getElementById("gen-lora").value || null,
+        prompt: document.getElementById("gen-prompt").value,
+        negative_prompt: document.getElementById("gen-neg").value,
+        lora_strength: parseFloat(document.getElementById("gen-strength").value),
+        strength_sweep: sweep && sweep.length ? sweep : null,
+        seed: parseInt(document.getElementById("gen-seed").value, 10),
+        steps: parseInt(document.getElementById("gen-steps").value, 10),
+      }),
+    });
+    showToast("生图完成！");
+    refreshGenerations();
+    refreshStatus();
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById("tpl-upload-btn").addEventListener("click", async () => {
+  const input = document.getElementById("tpl-upload-input");
+  if (!input.files.length) return;
+  const fd = new FormData();
+  fd.append("file", input.files[0]);
+  try {
+    const res = await api("/api/generation/templates", { method: "POST", body: fd });
+    input.value = "";
+    showToast(`已导入模板 ${res.name}`);
+    refreshTemplates();
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+// Init
+(async function init() {
+  await Promise.all([
+    refreshStatus(),
+    refreshDatasets(),
+    loadPresets(),
+    refreshTrainingJobs(),
+    refreshLoras(),
+    refreshTemplates(),
+    refreshGenerations(),
+  ]);
+  setInterval(refreshStatus, 3000);
+})();

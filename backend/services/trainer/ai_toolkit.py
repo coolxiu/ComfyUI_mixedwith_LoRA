@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import List
+
+import yaml
+
+from backend.core.config import TrainerBackendConfig
+from backend.services.trainer.base import BaseTrainer, TrainSpec
+
+
+class AiToolkitTrainer(BaseTrainer):
+    """Adapter for ostris/ai-toolkit supporting Flux.1 (FP8) and SDXL on 16GB RTX 5080."""
+
+    name = "ai_toolkit"
+
+    def __init__(self, backend_cfg: TrainerBackendConfig) -> None:
+        self.backend_cfg = backend_cfg
+
+    def _safe_run_name(self, spec: TrainSpec) -> str:
+        safe = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in spec.job_name).strip("_")
+        return f"{safe or 'lora'}_{spec.job_id[-6:]}"
+
+    def expected_output_lora(self, spec: TrainSpec) -> Path:
+        run_name = self._safe_run_name(spec)
+        return spec.output_dir / run_name / f"{run_name}.safetensors"
+
+    def prepare_config(self, spec: TrainSpec, work_dir: Path) -> Path:
+        work_dir.mkdir(parents=True, exist_ok=True)
+        run_name = self._safe_run_name(spec)
+        is_flux = spec.base_model_family == "flux"
+
+        ai_cfg = {
+            "job": "extension",
+            "config": {
+                "name": run_name,
+                "process": [
+                    {
+                        "type": "sd_trainer",
+                        "training_folder": str(spec.output_dir),
+                        "device": "cuda:0",
+                        "trigger_word": spec.trigger_word or None,
+                        "network": {
+                            "type": "lora",
+                            "linear": spec.lora_rank,
+                            "linear_alpha": spec.preset.get("lora_alpha", spec.lora_rank),
+                        },
+                        "save": {
+                            "dtype": "float16",
+                            "save_every": spec.preset.get("save_every", 250),
+                            "max_step_saves_to_keep": 3,
+                        },
+                        "datasets": [
+                            {
+                                "folder_path": str(spec.dataset_dir),
+                                "caption_ext": "txt",
+                                "resolution": [spec.resolution],
+                            }
+                        ],
+                        "train": {
+                            "batch_size": spec.preset.get("batch_size", 1),
+                            "steps": spec.steps,
+                            "gradient_accumulation_steps": spec.preset.get("gradient_accumulation_steps", 2),
+                            "train_unet": True,
+                            "train_text_encoder": False,
+                            "gradient_checkpointing": True,
+                            "noise_scheduler": "flowmatch" if is_flux else "ddpm",
+                            "optimizer": spec.preset.get("optimizer", "adamw8bit"),
+                            "lr": spec.learning_rate,
+                            "dtype": spec.preset.get("mixed_precision", "bf16"),
+                        },
+                        "model": {
+                            "name_or_path": spec.base_model,
+                            "is_flux": is_flux,
+                            "quantize": bool(spec.preset.get("quantize", is_flux)),
+                            "low_vram": bool(spec.preset.get("low_vram", is_flux)),
+                        },
+                    }
+                ],
+            },
+        }
+        cfg_path = work_dir / f"{run_name}_ai_toolkit.yaml"
+        cfg_path.write_text(yaml.safe_dump(ai_cfg, sort_keys=False), encoding="utf-8")
+        return cfg_path
+
+    def build_command(self, config_path: Path, spec: TrainSpec) -> List[str]:
+        python_exe = self.backend_cfg.python_executable or "python"
+        repo_path = Path(self.backend_cfg.repo_path or ".")
+        return [python_exe, str(repo_path / "run.py"), str(config_path)]
