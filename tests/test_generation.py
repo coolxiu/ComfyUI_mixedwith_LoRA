@@ -68,3 +68,29 @@ async def test_mock_strength_sweep_and_template_validation(tmp_path: Path):
     assert lock.get_status().status == "idle"
     for img in job.output_images:
         assert (tmp_path / "data" / "outputs" / job.id / img.filename).exists()
+
+
+@pytest.mark.asyncio
+async def test_parse_object_info_and_snapshot(tmp_path: Path):
+    sample = {
+        "CheckpointLoaderSimple": {"input": {"required": {"ckpt_name": [["sdxl_v1.safetensors"]]}}},
+        "UNETLoader": {"input": {"required": {"unet_name": [["flux1-dev-fp8.safetensors"]]}}},
+        "LoraLoader": {"input": {"required": {"lora_name": [["style_a.safetensors", "char_b.safetensors"]]}}},
+        "VAELoader": {"input": {"required": {"vae_name": [["ae.safetensors"]]}}},
+        "DualCLIPLoader": {"input": {"required": {"clip_name1": [["t5xxl_fp8.safetensors"]]}}},
+        "KSampler": {"input": {"required": {"sampler_name": [["euler", "dpmpp_2m"]]}}},
+    }
+    parsed = ComfyUIClient.parse_object_info(sample)
+    assert parsed["checkpoints"] == ["sdxl_v1.safetensors"]
+    assert parsed["unets"] == ["flux1-dev-fp8.safetensors"]
+    assert parsed["loras"] == ["style_a.safetensors", "char_b.safetensors"]
+    assert parsed["node_count"] == 6
+
+    cfg = AppConfig()
+    db = Database(tmp_path / "studio.db")
+    lock = SingleGPULock()
+    lora_sync = LoRASyncService(db, tmp_path / "comfy_loras")
+    client = ComfyUIClient(cfg, db, lock, lora_sync, workflows_dir=tmp_path / "wf", data_dir=tmp_path / "data")
+    env = await client.inspect_environment()
+    assert env["reachable"] is True
+    assert Path(env["snapshot_path"]).exists()

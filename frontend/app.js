@@ -407,6 +407,28 @@ document.getElementById("tpl-upload-btn").addEventListener("click", async () => 
   }
 });
 
+document.getElementById("inspect-comfy-btn").addEventListener("click", async () => {
+  const box = document.getElementById("comfy-env-box");
+  box.textContent = "正在读取 ComfyUI /object_info ...";
+  try {
+    const env = await api("/api/system/comfy-env");
+    box.textContent = [
+      `Base URL: ${env.base_url} (${env.mock_mode ? "Mock" : "Live"})`,
+      `已注册节点总数: ${env.node_count}`,
+      `Checkpoints (${env.checkpoints.length}): ${env.checkpoints.join(", ") || "无"}`,
+      `UNETs (${env.unets.length}): ${env.unets.join(", ") || "无"}`,
+      `LoRAs (${env.loras.length}): ${env.loras.join(", ") || "无"}`,
+      `VAEs (${env.vaes.length}): ${env.vaes.join(", ") || "无"}`,
+      `CLIPs (${env.clips.length}): ${env.clips.join(", ") || "无"}`,
+      `快照已保存: ${env.snapshot_path}`,
+    ].join("\n");
+    showToast("已读取 ComfyUI 环境并保存快照");
+  } catch (err) {
+    box.textContent = `读取失败: ${err.message}`;
+    showToast(err.message);
+  }
+});
+
 // Init
 (async function init() {
   await Promise.all([

@@ -145,6 +145,13 @@
             <input type="file" id="tpl-upload-input" accept=".json" />
             <button id="tpl-upload-btn" class="btn secondary">上传模板</button>
           </div>
+
+          <hr class="divider" />
+          <div class="row-between">
+            <h3>探测 ComfyUI 远端模型与节点</h3>
+            <button id="inspect-comfy-btn" class="btn secondary">读取 /object_info</button>
+          </div>
+          <pre id="comfy-env-box" class="log-box" style="height:160px;">点击上方按钮读取远端 ComfyUI 已安装的底模、LoRA、VAE 与节点总数，并保存快照到 data/comfyui_env_snapshot.json</pre>
         </div>
 
         <div class="card">

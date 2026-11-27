@@ -125,6 +125,64 @@ class ComfyUIClient:
         except Exception:
             return False
 
+    @staticmethod
+    def parse_object_info(raw: Dict[str, Any]) -> Dict[str, Any]:
+        """Extract installed models, samplers, and node summary from ComfyUI /object_info."""
+        def _choices(node_name: str, field_name: str) -> List[str]:
+            node = raw.get(node_name) or {}
+            req = (node.get("input") or {}).get("required") or {}
+            field = req.get(field_name)
+            if isinstance(field, list) and field and isinstance(field[0], list):
+                return [str(x) for x in field[0]]
+            return []
+
+        clips = sorted(set(_choices("CLIPLoader", "clip_name") + _choices("DualCLIPLoader", "clip_name1")))
+        return {
+            "checkpoints": _choices("CheckpointLoaderSimple", "ckpt_name"),
+            "unets": _choices("UNETLoader", "unet_name"),
+            "loras": _choices("LoraLoader", "lora_name"),
+            "vaes": _choices("VAELoader", "vae_name"),
+            "clips": clips,
+            "samplers": _choices("KSampler", "sampler_name"),
+            "node_count": len(raw),
+            "node_names": sorted(raw.keys()),
+        }
+
+    async def inspect_environment(self) -> Dict[str, Any]:
+        """Fetch ComfyUI /object_info (or mock summary) and persist a snapshot for inspection."""
+        snapshot_path = self.outputs_dir.parent / "comfyui_env_snapshot.json"
+        if self.cfg.comfyui.mock_mode:
+            summary: Dict[str, Any] = {
+                "reachable": True,
+                "mock_mode": True,
+                "base_url": self.base_url,
+                "checkpoints": ["sd_xl_base_1.0.safetensors (mock)"],
+                "unets": ["flux1-dev-fp8.safetensors (mock)"],
+                "loras": [l.filename for l in self.lora_sync.list_loras()],
+                "vaes": ["ae.safetensors (mock)"],
+                "clips": ["t5xxl_fp8_e4m3fn.safetensors (mock)", "clip_l.safetensors (mock)"],
+                "samplers": ["euler", "dpmpp_2m", "dpmpp_2m_sde"],
+                "node_count": 42,
+                "snapshot_path": str(snapshot_path),
+            }
+            snapshot_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+            return summary
+
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            r = await client.get(f"{self.base_url}/object_info")
+            r.raise_for_status()
+            parsed = self.parse_object_info(r.json())
+
+        summary = {
+            "reachable": True,
+            "mock_mode": False,
+            "base_url": self.base_url,
+            "snapshot_path": str(snapshot_path),
+            **parsed,
+        }
+        snapshot_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+        return summary
+
     def list_templates(self) -> List[Dict[str, Any]]:
         items: List[Dict[str, Any]] = []
         for p in sorted(self.workflows_dir.glob("*.json")):
