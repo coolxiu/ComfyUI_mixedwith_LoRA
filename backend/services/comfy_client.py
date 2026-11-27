@@ -80,8 +80,11 @@ class ComfyUIClient:
         self.lora_sync = lora_sync
         self.workflows_dir = Path(workflows_dir or cfg.resolve_path(cfg.storage.workflows_dir))
         self.workflows_dir.mkdir(parents=True, exist_ok=True)
-        self.outputs_dir = Path(data_dir or cfg.resolve_path(cfg.storage.data_dir)) / "outputs"
+        base_data = Path(data_dir or cfg.resolve_path(cfg.storage.data_dir))
+        self.outputs_dir = base_data / "outputs"
         self.outputs_dir.mkdir(parents=True, exist_ok=True)
+        self.inputs_dir = base_data / "inputs"
+        self.inputs_dir.mkdir(parents=True, exist_ok=True)
 
     @property
     def base_url(self) -> str:
@@ -217,6 +220,43 @@ class ComfyUIClient:
         parsed = json.loads(tpl_path.read_text(encoding="utf-8"))
         return substitute_placeholders(parsed, values)
 
+    def get_template_placeholders(self, template_name: str) -> List[str]:
+        safe_name = sanitize_filename(template_name)
+        tpl_path = self.workflows_dir / safe_name
+        if not tpl_path.exists():
+            raise FileNotFoundError(f"Workflow template not found: {safe_name}")
+        parsed = json.loads(tpl_path.read_text(encoding="utf-8"))
+        return extract_placeholders(parsed)
+
+    async def upload_input_image(self, filename: str, content: bytes) -> Dict[str, Any]:
+        """Save reference/pose image locally and push to ComfyUI /upload/image when live."""
+        safe_name = sanitize_filename(filename)
+        ext = Path(safe_name).suffix.lower()
+        if ext not in {".png", ".jpg", ".jpeg", ".webp"}:
+            raise ValueError(f"Unsupported image extension: {ext}")
+
+        stored_name = f"ref_{uuid.uuid4().hex[:8]}_{safe_name}"
+        local_path = self.inputs_dir / stored_name
+        local_path.write_bytes(content)
+
+        comfy_name = stored_name
+        if not self.cfg.comfyui.mock_mode:
+            async with httpx.AsyncClient(timeout=30.0) as client:
+                files = {"image": (stored_name, content, f"image/{ext.lstrip('.')}")}
+                r = await client.post(
+                    f"{self.base_url}/upload/image",
+                    files=files,
+                    data={"overwrite": "true"},
+                )
+                r.raise_for_status()
+                comfy_name = r.json().get("name", stored_name)
+
+        return {
+            "filename": comfy_name,
+            "local_url": f"/media/inputs/{stored_name}",
+            "uploaded_to_comfyui": not self.cfg.comfyui.mock_mode,
+        }
+
     def _render_mock_png(
         self,
         out_path: Path,
@@ -225,6 +265,7 @@ class ComfyUIClient:
         strength: float,
         seed: int,
         template_name: str,
+        extra_info: Optional[List[str]] = None,
     ) -> None:
         # Color shifts subtly with LoRA strength so strength sweeps are visually distinct
         accent_r = min(230, max(35, int(60 + strength * 120)))
@@ -238,16 +279,16 @@ class ComfyUIClient:
         draw.text((44, 74), f"Template: {template_name}", fill=(240, 244, 255))
 
         lines = [
-            f"LoRA: {lora_name or 'None'}",
-            f"Strength: {strength:.2f}   |   Seed: {seed}",
+            f"LoRA 1: {lora_name or 'None'} ({strength:.2f}) | Seed: {seed}",
+            *(extra_info or []),
             "",
             "Prompt:",
-            *textwrap.wrap(prompt, width=48)[:8],
+            *textwrap.wrap(prompt, width=48)[:7],
         ]
-        y = 144
+        y = 140
         for line in lines:
             draw.text((40, y), line, fill=(225, 232, 245))
-            y += 28
+            y += 26
         out_path.parent.mkdir(parents=True, exist_ok=True)
         img.save(out_path, format="PNG")
 
@@ -307,27 +348,49 @@ class ComfyUIClient:
         rows = self.db.fetchall("SELECT * FROM generation_jobs ORDER BY created_at DESC LIMIT 50")
         return [self._row_to_out(r) for r in rows]
 
-    async def generate(self, payload: GenerationCreate) -> GenerationJobOut:
-        lora_filename = ""
-        if payload.lora_id:
-            lora = self.lora_sync.get_lora(payload.lora_id)
+    def _resolve_lora_name(self, lora_id: Optional[str], fallback_name: Optional[str] = None) -> str:
+        if lora_id:
+            lora = self.lora_sync.get_lora(lora_id)
             if not lora:
-                raise KeyError(f"LoRA not found: {payload.lora_id}")
-            lora_filename = lora.filename
+                raise KeyError(f"LoRA not found: {lora_id}")
+            return lora.filename
+        return (fallback_name or "").strip()
+
+    async def generate(self, payload: GenerationCreate) -> GenerationJobOut:
+        lora_filename = self._resolve_lora_name(payload.lora_id)
+        lora_2_filename = self._resolve_lora_name(payload.lora_2_id, payload.lora_2_name)
+        lora_3_filename = self._resolve_lora_name(payload.lora_3_id, payload.lora_3_name)
+
+        placeholders = self.get_template_placeholders(payload.template_name)
+        input_img = sanitize_filename(payload.input_image) if payload.input_image else ""
+        pose_img = sanitize_filename(payload.pose_image) if payload.pose_image else input_img
+        if "INPUT_IMAGE" in placeholders and not input_img:
+            raise ValueError(
+                f"Workflow template '{payload.template_name}' requires an input_image (upload a reference image first)."
+            )
 
         strengths = payload.strength_sweep if payload.strength_sweep else [payload.lora_strength]
-        # Validate template upfront before acquiring GPU lock
-        self.render_workflow(
-            payload.template_name,
-            {
+
+        def _build_values(primary_strength: float) -> Dict[str, Any]:
+            return {
                 "PROMPT": payload.prompt,
                 "NEGATIVE_PROMPT": payload.negative_prompt,
                 "LORA_NAME": lora_filename,
-                "LORA_STRENGTH": strengths[0],
-                "SEED": payload.seed,
-                "STEPS": payload.steps,
-            },
-        )
+                "LORA_STRENGTH": float(primary_strength),
+                "LORA_2_NAME": lora_2_filename or lora_filename,
+                "LORA_2_STRENGTH": float(payload.lora_2_strength if lora_2_filename else 0.0),
+                "LORA_3_NAME": lora_3_filename or lora_filename,
+                "LORA_3_STRENGTH": float(payload.lora_3_strength if lora_3_filename else 0.0),
+                "INPUT_IMAGE": input_img,
+                "POSE_IMAGE": pose_img,
+                "DENOISE": float(payload.denoise),
+                "CONTROLNET_STRENGTH": float(payload.controlnet_strength),
+                "SEED": int(payload.seed),
+                "STEPS": int(payload.steps),
+            }
+
+        # Validate template upfront before acquiring GPU lock
+        self.render_workflow(payload.template_name, _build_values(strengths[0]))
 
         job_id = f"gen_{uuid.uuid4().hex[:10]}"
         await self.gpu_lock.acquire("generating", job_id)
@@ -363,18 +426,18 @@ class ComfyUIClient:
         try:
             images_out: List[Dict[str, Any]] = []
             last_prompt_id = ""
-            for idx, strength in enumerate(strengths):
-                rendered = self.render_workflow(
-                    payload.template_name,
-                    {
-                        "PROMPT": payload.prompt,
-                        "NEGATIVE_PROMPT": payload.negative_prompt,
-                        "LORA_NAME": lora_filename,
-                        "LORA_STRENGTH": float(strength),
-                        "SEED": int(payload.seed),
-                        "STEPS": int(payload.steps),
-                    },
+            extra_mock_lines: List[str] = []
+            if lora_2_filename:
+                extra_mock_lines.append(f"LoRA 2: {lora_2_filename} ({payload.lora_2_strength:.2f})")
+            if lora_3_filename:
+                extra_mock_lines.append(f"LoRA 3: {lora_3_filename} ({payload.lora_3_strength:.2f})")
+            if input_img:
+                extra_mock_lines.append(
+                    f"Img2Img: {input_img[:24]} | Denoise: {payload.denoise:.2f} | PoseCN: {payload.controlnet_strength:.2f}"
                 )
+
+            for idx, strength in enumerate(strengths):
+                rendered = self.render_workflow(payload.template_name, _build_values(float(strength)))
                 if self.cfg.comfyui.mock_mode:
                     fname = f"s{idx}_{strength:.2f}.png"
                     self._render_mock_png(
@@ -384,6 +447,7 @@ class ComfyUIClient:
                         strength=float(strength),
                         seed=payload.seed,
                         template_name=payload.template_name,
+                        extra_info=extra_mock_lines,
                     )
                     last_prompt_id = f"mock_{job_id}_{idx}"
                     images_out.append(

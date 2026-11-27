@@ -94,3 +94,96 @@ async def test_parse_object_info_and_snapshot(tmp_path: Path):
     env = await client.inspect_environment()
     assert env["reachable"] is True
     assert Path(env["snapshot_path"]).exists()
+
+
+@pytest.mark.asyncio
+async def test_flux_portrait_refine_multi_lora_and_reference_image(tmp_path: Path):
+    cfg = AppConfig()
+    db = Database(tmp_path / "studio.db")
+    lock = SingleGPULock()
+    lora_sync = LoRASyncService(db, tmp_path / "comfy_loras")
+
+    # Register 3 LoRAs: subject + skin + anatomy
+    src1 = tmp_path / "subject.safetensors"
+    src2 = tmp_path / "skin.safetensors"
+    src3 = tmp_path / "anatomy.safetensors"
+    for p in (src1, src2, src3):
+        p.write_bytes(b"fake")
+    l1 = lora_sync.register_and_sync(src1, "Subject", "flux", "zjh_person")
+    l2 = lora_sync.register_and_sync(src2, "RealSkin", "flux", "")
+    l3 = lora_sync.register_and_sync(src3, "Anatomy", "flux", "")
+
+    client = ComfyUIClient(
+        cfg,
+        db,
+        lock,
+        lora_sync,
+        workflows_dir=Path("workflows").resolve(),
+        data_dir=tmp_path / "data",
+    )
+
+    # Missing input_image should be rejected cleanly before acquiring GPU lock
+    with pytest.raises(ValueError, match="requires an input_image"):
+        await client.generate(
+            GenerationCreate(
+                template_name="flux_portrait_refine.json",
+                lora_id=l1.id,
+                prompt="zjh_person standing naturally",
+            )
+        )
+    assert lock.get_status().status == "idle"
+
+    # Upload reference portrait + pose image
+    up_src = await client.upload_input_image("selfie.png", b"\x89PNG\r\n\x1a\nfake")
+    up_pose = await client.upload_input_image("openpose_arms_down.png", b"\x89PNG\r\n\x1a\nfake")
+
+    # Verify workflow rendering maps all 3 LoRAs, images, denoise, and ControlNet strength
+    rendered = client.render_workflow(
+        "flux_portrait_refine.json",
+        {
+            "PROMPT": "zjh_person standing naturally, hands lowered",
+            "NEGATIVE_PROMPT": "",
+            "LORA_NAME": l1.filename,
+            "LORA_STRENGTH": 0.85,
+            "LORA_2_NAME": l2.filename,
+            "LORA_2_STRENGTH": 0.4,
+            "LORA_3_NAME": l3.filename,
+            "LORA_3_STRENGTH": 0.35,
+            "INPUT_IMAGE": up_src["filename"],
+            "POSE_IMAGE": up_pose["filename"],
+            "DENOISE": 0.80,
+            "CONTROLNET_STRENGTH": 0.75,
+            "SEED": 42,
+            "STEPS": 24,
+        },
+    )
+    assert rendered["4"]["inputs"]["lora_name"] == "subject.safetensors"
+    assert rendered["5"]["inputs"]["lora_name"] == "skin.safetensors"
+    assert rendered["6"]["inputs"]["lora_name"] == "anatomy.safetensors"
+    assert rendered["7"]["inputs"]["image"] == up_src["filename"]
+    assert rendered["9"]["inputs"]["image"] == up_pose["filename"]
+    assert rendered["13"]["inputs"]["strength"] == 0.75
+    assert rendered["14"]["inputs"]["denoise"] == 0.80
+    assert rendered["17"]["class_type"] == "FaceDetailer"
+
+    # Execute mock generation end-to-end
+    job = await client.generate(
+        GenerationCreate(
+            template_name="flux_portrait_refine.json",
+            lora_id=l1.id,
+            lora_2_id=l2.id,
+            lora_2_strength=0.4,
+            lora_3_id=l3.id,
+            lora_3_strength=0.35,
+            input_image=up_src["filename"],
+            pose_image=up_pose["filename"],
+            denoise=0.80,
+            controlnet_strength=0.75,
+            prompt="zjh_person standing naturally, hands lowered",
+            strength_sweep=[0.7, 0.9],
+            seed=42,
+        )
+    )
+    assert job.status == "completed"
+    assert len(job.output_images) == 2
+    assert lock.get_status().status == "idle"

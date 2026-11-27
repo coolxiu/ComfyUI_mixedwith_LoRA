@@ -24,6 +24,17 @@ async def upload_template(request: Request, file: UploadFile = File(...)) -> Dic
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@router.post("/upload-image")
+async def upload_reference_image(request: Request, file: UploadFile = File(...)) -> Dict[str, Any]:
+    content = await file.read()
+    try:
+        return await request.app.state.comfy_client.upload_input_image(file.filename or "", content)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Failed to upload image to ComfyUI: {e}")
+
+
 @router.get("/jobs", response_model=List[GenerationJobOut])
 def list_generation_jobs(request: Request) -> List[GenerationJobOut]:
     return request.app.state.comfy_client.list_jobs()

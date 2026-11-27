@@ -4,6 +4,7 @@ from typing import List
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 
 from backend.db.models import (
+    AutoCaptionRequest,
     CaptionUpdate,
     DatasetCreate,
     DatasetImageOut,
@@ -89,3 +90,26 @@ def apply_trigger_word(
         return svc.apply_trigger_word(dataset_id, payload.trigger_word)
     except KeyError:
         raise HTTPException(status_code=404, detail="Dataset not found")
+
+
+@router.post("/{dataset_id}/auto-caption")
+def auto_caption_dataset(
+    dataset_id: str,
+    payload: AutoCaptionRequest,
+    request: Request,
+) -> dict:
+    svc = request.app.state.dataset_service
+    try:
+        return svc.auto_caption_dataset(
+            dataset_id=dataset_id,
+            backend=payload.backend,
+            strip_identity=payload.strip_identity_traits,
+            overwrite=payload.overwrite,
+            model_id=payload.model_id,
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=501, detail=str(e))

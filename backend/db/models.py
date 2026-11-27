@@ -34,6 +34,13 @@ class TriggerWordApply(BaseModel):
     trigger_word: Optional[str] = None
 
 
+class AutoCaptionRequest(BaseModel):
+    backend: str = Field(default="mock", pattern="^(mock|florence2)$")
+    strip_identity_traits: bool = True
+    overwrite: bool = True
+    model_id: str = "microsoft/Florence-2-base"
+
+
 class TrainingJobCreate(BaseModel):
     dataset_id: str
     name: str = Field(..., min_length=1, max_length=120)
@@ -78,6 +85,16 @@ class LoRAOut(BaseModel):
 class GenerationCreate(BaseModel):
     template_name: str = "sdxl_lora_basic.json"
     lora_id: Optional[str] = None
+    lora_2_id: Optional[str] = None
+    lora_2_name: Optional[str] = None
+    lora_2_strength: float = Field(default=0.0, ge=0.0, le=2.0)
+    lora_3_id: Optional[str] = None
+    lora_3_name: Optional[str] = None
+    lora_3_strength: float = Field(default=0.0, ge=0.0, le=2.0)
+    input_image: Optional[str] = None
+    pose_image: Optional[str] = None
+    denoise: float = Field(default=0.80, ge=0.05, le=1.0)
+    controlnet_strength: float = Field(default=0.75, ge=0.0, le=2.0)
     prompt: str = Field(..., min_length=1)
     negative_prompt: str = ""
     lora_strength: float = Field(default=0.8, ge=0.0, le=2.0)

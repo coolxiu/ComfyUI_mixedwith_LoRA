@@ -32,6 +32,7 @@ def create_app(
 
     (data_dir / "datasets").mkdir(parents=True, exist_ok=True)
     (data_dir / "outputs").mkdir(parents=True, exist_ok=True)
+    (data_dir / "inputs").mkdir(parents=True, exist_ok=True)
 
     db = Database(data_dir / "studio.db")
     gpu_lock = SingleGPULock()
@@ -74,6 +75,7 @@ def create_app(
 
     app.mount("/media/datasets", StaticFiles(directory=str(data_dir / "datasets")), name="dataset_media")
     app.mount("/media/outputs", StaticFiles(directory=str(data_dir / "outputs")), name="output_media")
+    app.mount("/media/inputs", StaticFiles(directory=str(data_dir / "inputs")), name="input_media")
 
     frontend_dir = root / "frontend"
     if frontend_dir.exists():

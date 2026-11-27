@@ -5,7 +5,7 @@ import pytest
 
 from backend.db.database import Database
 from backend.db.models import DatasetCreate
-from backend.services.dataset_service import DatasetService
+from backend.services.dataset_service import DatasetService, strip_identity_traits
 
 
 def test_dataset_crud_and_captions(tmp_path: Path):
@@ -47,3 +47,28 @@ def test_dataset_rejects_path_traversal(tmp_path: Path):
         svc.add_image(ds.id, "sub/evil.png", b"123")
     with pytest.raises(ValueError):
         svc.add_image(ds.id, "script.exe", b"123")
+
+
+def test_strip_identity_traits_and_auto_caption(tmp_path: Path):
+    raw = "a slim woman with dark eyes, long black hair, sharp jawline, and fair skin wearing a denim jacket in a sunlit cafe"
+    cleaned = strip_identity_traits(raw)
+    assert "dark eyes" not in cleaned.lower()
+    assert "long black hair" not in cleaned.lower()
+    assert "sharp jawline" not in cleaned.lower()
+    assert "fair skin" not in cleaned.lower()
+    assert "slim" not in cleaned.lower()
+    assert "denim jacket" in cleaned.lower()
+    assert "sunlit cafe" in cleaned.lower()
+
+    db = Database(tmp_path / "studio.db")
+    svc = DatasetService(db, tmp_path / "data")
+    ds = svc.create_dataset(DatasetCreate(name="Portrait Me", trigger_word="zjh_person", base_model_family="flux"))
+    svc.add_image(ds.id, "me01.png", b"\x89PNG\r\n\x1a\nfake")
+
+    res = svc.auto_caption_dataset(ds.id, backend="mock", strip_identity=True, overwrite=True)
+    assert res["updated"] == 1
+    cap = svc.list_images(ds.id)[0].caption
+    assert cap.startswith("zjh_person,")
+    assert "dark eyes" not in cap.lower()
+    assert "long black hair" not in cap.lower()
+    assert "casual jacket" in cap.lower()

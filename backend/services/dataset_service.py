@@ -1,15 +1,49 @@
 from __future__ import annotations
 
+import re
 import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from backend.db.database import Database
 from backend.db.models import DatasetCreate, DatasetImageOut, DatasetOut
 
 ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
+
+# Facial & body-type descriptors stripped during portrait auto-captioning
+# so the LoRA trigger word locks tightly onto the subject's identity rather than leaking into generic text tokens.
+IDENTITY_TRAIT_PATTERNS = [
+    # Facial features (eyes, eyebrows, nose, lips, jawline, cheeks, ears, skin tone)
+    r"\b(?:big|small|large|round|almond|bright|dark|brown|blue|green|hazel|black|narrow|wide|deep[- ]set)\s+eyes?\b",
+    r"\b(?:thick|thin|arched|bushy|dark|light)\s+eyebrows?\b",
+    r"\b(?:small|large|pointed|flat|straight|button|broad|wide|long)\s+nose\b",
+    r"\b(?:full|thin|plump|red|pink|rosy)\s+lips?\b",
+    r"\b(?:sharp|soft|square|oval|round|chiseled|narrow|broad)\s+(?:jawline|jaw|face|chin|cheekbones?)\b",
+    r"\b(?:fair|pale|tan|tanned|olive|dark|brown|light|porcelain|smooth|freckled)\s+skin\b",
+    r"\b(?:freckles|dimples|moles?|double eyelids?|single eyelids?|high cheekbones?)\b",
+    # Hair descriptors
+    r"\b(?:long|short|medium|shoulder[- ]length|curly|wavy|straight|messy|black|brown|blonde|red|gray|grey|dark|light|dyed)\s+(?:(?:curly|wavy|straight|black|brown|blonde|dark|light)\s+)?hair\b",
+    # Body type / build / height descriptors
+    r"\b(?:slim|slender|skinny|thin|petite|curvy|athletic|muscular|chubby|plump|heavy|stocky|tall|short|lean|broad[- ]shouldered|hourglass)\s*(?:build|body|figure|frame|physique|waist|shoulders?)?\b",
+    r"\b(?:wide|narrow)\s+(?:shoulders|hips)\b",
+]
+_COMPILED_TRAIT_PATTERNS = [re.compile(p, re.IGNORECASE) for p in IDENTITY_TRAIT_PATTERNS]
+
+
+def strip_identity_traits(caption: str) -> str:
+    """Remove facial/hair/body-type descriptors while preserving clothing, pose, lighting, and scene."""
+    cleaned = caption
+    for pat in _COMPILED_TRAIT_PATTERNS:
+        cleaned = pat.sub("", cleaned)
+    # Clean up dangling conjunctions / repeated commas / extra whitespace
+    cleaned = re.sub(r"\bwith\s*(?=,|$|\.)", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bwith\s+and\b", "with", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r",\s*,+", ", ", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+([,.])", r"\1", cleaned)
+    return cleaned.strip(" ,.")
 
 
 def sanitize_filename(filename: str) -> str:
@@ -166,3 +200,97 @@ class DatasetService:
                 txt_path.write_text(new_text, encoding="utf-8")
                 updated += 1
         return {"updated": updated}
+
+    def _caption_with_florence2(self, image_paths: List[Path], model_id: str) -> Dict[Path, str]:
+        try:
+            import torch  # type: ignore
+            from PIL import Image
+            from transformers import AutoModelForCausalLM, AutoProcessor  # type: ignore
+        except ImportError as exc:
+            raise RuntimeError(
+                "Florence-2 auto-captioning requires 'torch' and 'transformers' installed in this environment. "
+                "Run on your RTX 5080 host or use backend='mock' for local testing."
+            ) from exc
+
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        dtype = torch.float16 if device == "cuda" else torch.float32
+        processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
+        model = AutoModelForCausalLM.from_pretrained(
+            model_id, torch_dtype=dtype, trust_remote_code=True
+        ).to(device)
+
+        prompt = "<DETAILED_CAPTION>"
+        results: Dict[Path, str] = {}
+        for img_path in image_paths:
+            image = Image.open(img_path).convert("RGB")
+            inputs = processor(text=prompt, images=image, return_tensors="pt").to(device, dtype)
+            generated_ids = model.generate(
+                input_ids=inputs["input_ids"],
+                pixel_values=inputs["pixel_values"],
+                max_new_tokens=256,
+                num_beams=3,
+            )
+            generated_text = processor.batch_decode(generated_ids, skip_special_tokens=False)[0]
+            parsed = processor.post_process_generation(
+                generated_text, task=prompt, image_size=(image.width, image.height)
+            )
+            results[img_path] = str(parsed.get(prompt, "")).strip()
+        return results
+
+    def auto_caption_dataset(
+        self,
+        dataset_id: str,
+        backend: str = "mock",
+        strip_identity: bool = True,
+        overwrite: bool = True,
+        model_id: str = "microsoft/Florence-2-base",
+    ) -> Dict[str, Any]:
+        ds = self.get_dataset(dataset_id)
+        if not ds:
+            raise KeyError(f"Dataset not found: {dataset_id}")
+
+        ds_dir = Path(ds.dir_path)
+        image_paths = [
+            p for p in sorted(ds_dir.iterdir())
+            if p.is_file() and p.suffix.lower() in ALLOWED_IMAGE_EXTS
+        ]
+        if not image_paths:
+            return {"updated": 0, "backend": backend, "strip_identity_traits": strip_identity}
+
+        targets = [
+            p for p in image_paths
+            if overwrite or not p.with_suffix(".txt").exists() or not p.with_suffix(".txt").read_text(encoding="utf-8").strip()
+        ]
+        if not targets:
+            return {"updated": 0, "backend": backend, "strip_identity_traits": strip_identity}
+
+        if backend == "mock":
+            raw_captions = {
+                p: (
+                    f"a portrait photo of a slim person with dark eyes, long black hair, "
+                    f"and fair skin wearing a casual jacket in soft indoor lighting ({p.stem})"
+                )
+                for p in targets
+            }
+        elif backend == "florence2":
+            raw_captions = self._caption_with_florence2(targets, model_id=model_id)
+        else:
+            raise ValueError(f"Unsupported auto-caption backend: {backend}")
+
+        tw = ds.trigger_word.strip()
+        updated = 0
+        for p, raw in raw_captions.items():
+            final_cap = strip_identity_traits(raw) if strip_identity else raw.strip()
+            if tw:
+                if final_cap and not final_cap.lower().startswith(tw.lower()):
+                    final_cap = f"{tw}, {final_cap}"
+                elif not final_cap:
+                    final_cap = tw
+            p.with_suffix(".txt").write_text(final_cap, encoding="utf-8")
+            updated += 1
+
+        return {
+            "updated": updated,
+            "backend": backend,
+            "strip_identity_traits": strip_identity,
+        }

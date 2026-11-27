@@ -1,6 +1,8 @@
 let selectedDatasetId = null;
 let presetsCache = [];
 let logEventSource = null;
+let uploadedInputImage = null;
+let uploadedPoseImage = null;
 
 function showToast(msg) {
   const el = document.getElementById("toast");
@@ -94,6 +96,9 @@ async function selectDataset(ds) {
   document.getElementById("ds-image-input").disabled = false;
   document.getElementById("upload-images-btn").disabled = false;
   document.getElementById("apply-trigger-btn").disabled = false;
+  document.getElementById("auto-caption-backend").disabled = false;
+  document.getElementById("strip-identity-chk").disabled = false;
+  document.getElementById("auto-caption-btn").disabled = false;
   await refreshDatasets();
   await loadDatasetImages(ds.id);
 }
@@ -169,6 +174,25 @@ document.getElementById("apply-trigger-btn").addEventListener("click", async () 
   });
   showToast(`已批量更新 ${res.updated} 条打标`);
   await loadDatasetImages(selectedDatasetId);
+});
+
+document.getElementById("auto-caption-btn").addEventListener("click", async () => {
+  if (!selectedDatasetId) return;
+  try {
+    const res = await api(`/api/datasets/${selectedDatasetId}/auto-caption`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        backend: document.getElementById("auto-caption-backend").value,
+        strip_identity_traits: document.getElementById("strip-identity-chk").checked,
+        overwrite: true,
+      }),
+    });
+    showToast(`自动打标完成（${res.backend}），更新 ${res.updated} 张图`);
+    await loadDatasetImages(selectedDatasetId);
+  } catch (err) {
+    showToast(err.message);
+  }
 });
 
 // Training
@@ -275,8 +299,12 @@ async function refreshLoras() {
   const loras = await api("/api/loras");
   const container = document.getElementById("lora-list");
   const genSel = document.getElementById("gen-lora");
+  const genSel2 = document.getElementById("gen-lora-2");
+  const genSel3 = document.getElementById("gen-lora-3");
   container.innerHTML = loras.length ? "" : '<div class="item-meta">暂无 LoRA，完成训练后会自动同步到这里。</div>';
   genSel.innerHTML = '<option value="">不使用 LoRA（仅底模）</option>';
+  genSel2.innerHTML = '<option value="">不使用 LoRA 2</option>';
+  genSel3.innerHTML = '<option value="">不使用 LoRA 3</option>';
 
   loras.forEach((l) => {
     const card = document.createElement("div");
@@ -309,10 +337,12 @@ async function refreshLoras() {
     });
     container.appendChild(card);
 
-    const opt = document.createElement("option");
-    opt.value = l.id;
-    opt.textContent = `${l.name} (${l.filename})`;
-    genSel.appendChild(opt);
+    [genSel, genSel2, genSel3].forEach((sel) => {
+      const opt = document.createElement("option");
+      opt.value = l.id;
+      opt.textContent = `${l.name} (${l.filename})`;
+      sel.appendChild(opt);
+    });
   });
 }
 
@@ -362,6 +392,36 @@ async function refreshGenerations() {
   });
 }
 
+document.getElementById("gen-upload-input-btn").addEventListener("click", async () => {
+  const input = document.getElementById("gen-input-img-file");
+  if (!input.files.length) return;
+  const fd = new FormData();
+  fd.append("file", input.files[0]);
+  try {
+    const res = await api("/api/generation/upload-image", { method: "POST", body: fd });
+    uploadedInputImage = res.filename;
+    document.getElementById("gen-input-img-label").textContent = `已上传: ${res.filename}`;
+    showToast("原图上传成功");
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
+document.getElementById("gen-upload-pose-btn").addEventListener("click", async () => {
+  const input = document.getElementById("gen-pose-img-file");
+  if (!input.files.length) return;
+  const fd = new FormData();
+  fd.append("file", input.files[0]);
+  try {
+    const res = await api("/api/generation/upload-image", { method: "POST", body: fd });
+    uploadedPoseImage = res.filename;
+    document.getElementById("gen-pose-img-label").textContent = `已上传姿态图: ${res.filename}`;
+    showToast("姿态参考图上传成功");
+  } catch (err) {
+    showToast(err.message);
+  }
+});
+
 document.getElementById("generate-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const sweepRaw = document.getElementById("gen-sweep").value.trim();
@@ -376,6 +436,14 @@ document.getElementById("generate-form").addEventListener("submit", async (e) =>
       body: JSON.stringify({
         template_name: document.getElementById("gen-template").value,
         lora_id: document.getElementById("gen-lora").value || null,
+        lora_2_id: document.getElementById("gen-lora-2").value || null,
+        lora_2_strength: parseFloat(document.getElementById("gen-lora-2-strength").value),
+        lora_3_id: document.getElementById("gen-lora-3").value || null,
+        lora_3_strength: parseFloat(document.getElementById("gen-lora-3-strength").value),
+        input_image: uploadedInputImage,
+        pose_image: uploadedPoseImage,
+        denoise: parseFloat(document.getElementById("gen-denoise").value),
+        controlnet_strength: parseFloat(document.getElementById("gen-cn-strength").value),
         prompt: document.getElementById("gen-prompt").value,
         negative_prompt: document.getElementById("gen-neg").value,
         lora_strength: parseFloat(document.getElementById("gen-strength").value),

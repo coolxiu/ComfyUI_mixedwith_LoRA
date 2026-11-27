@@ -54,9 +54,17 @@
             <h2 id="selected-ds-title">选择一个数据集管理图片与打标</h2>
             <button id="apply-trigger-btn" class="btn secondary" disabled>批量前置触发词</button>
           </div>
-          <div class="upload-bar">
+          <div class="upload-bar" style="flex-wrap:wrap;">
             <input type="file" id="ds-image-input" accept="image/png,image/jpeg,image/webp" multiple disabled />
             <button id="upload-images-btn" class="btn primary" disabled>上传图片</button>
+            <select id="auto-caption-backend" disabled>
+              <option value="mock">Mock 自动打标（联调）</option>
+              <option value="florence2">Florence-2 自动打标（5080）</option>
+            </select>
+            <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);">
+              <input type="checkbox" id="strip-identity-chk" checked disabled /> 剔除五官/体型词
+            </label>
+            <button id="auto-caption-btn" class="btn secondary" disabled>一键自动打标</button>
           </div>
           <div id="dataset-images" class="image-caption-grid"></div>
         </div>
@@ -121,7 +129,27 @@
           <h2>工作流生图 &amp; 权重强度对比</h2>
           <form id="generate-form" class="form-stack">
             <label>ComfyUI 工作流模板 <select id="gen-template"></select></label>
-            <label>选择 LoRA <select id="gen-lora"></select></label>
+            <label>主 LoRA（如：专属人物 LoRA）<select id="gen-lora"></select></label>
+            <div class="row-3">
+              <label>LoRA 2（如：写实皮肤）<select id="gen-lora-2"></select></label>
+              <label>LoRA 2 权重 <input type="number" id="gen-lora-2-strength" value="0.4" step="0.05" min="0" max="2" /></label>
+              <label>Denoise 重绘幅度 <input type="number" id="gen-denoise" value="0.80" step="0.02" min="0.05" max="1" /></label>
+            </div>
+            <div class="row-3">
+              <label>LoRA 3（如：解剖学细节）<select id="gen-lora-3"></select></label>
+              <label>LoRA 3 权重 <input type="number" id="gen-lora-3-strength" value="0.35" step="0.05" min="0" max="2" /></label>
+              <label>OpenPose 强度 <input type="number" id="gen-cn-strength" value="0.75" step="0.05" min="0" max="2" /></label>
+            </div>
+            <div class="upload-bar" style="flex-wrap:wrap;margin-bottom:4px;">
+              <input type="file" id="gen-input-img-file" accept="image/png,image/jpeg,image/webp" />
+              <button type="button" id="gen-upload-input-btn" class="btn secondary">上传原图 (Img2Img)</button>
+              <span id="gen-input-img-label" class="item-meta">未上传原图</span>
+            </div>
+            <div class="upload-bar" style="flex-wrap:wrap;margin-bottom:4px;">
+              <input type="file" id="gen-pose-img-file" accept="image/png,image/jpeg,image/webp" />
+              <button type="button" id="gen-upload-pose-btn" class="btn secondary">上传姿态图 (OpenPose，可选)</button>
+              <span id="gen-pose-img-label" class="item-meta">默认复用原图</span>
+            </div>
             <label>正向提示词 (Prompt)
               <textarea id="gen-prompt" rows="3" placeholder="输入提示词，记得带上触发词..." required></textarea>
             </label>
