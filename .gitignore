@@ -7,3 +7,4 @@ data/
 *.log
 *.safetensors
 .env
+scripts/comfyui_path.txt
