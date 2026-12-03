@@ -59,6 +59,13 @@ def create_app(
     )
 
     app = FastAPI(title="ComfyUI + LoRA Studio", version="0.1.0")
+
+    @app.middleware("http")
+    async def disable_static_cache(request, call_next):
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-store, must-revalidate"
+        return response
     app.state.config = cfg
     app.state.db = db
     app.state.gpu_lock = gpu_lock
