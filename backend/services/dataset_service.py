@@ -70,26 +70,34 @@ out_path = Path(payload["out_json"])
 device = "cuda" if torch.cuda.is_available() else "cpu"
 dtype = torch.float16 if device == "cuda" else torch.float32
 
-try:
-    from transformers import AutoModelForCausalLM, AutoProcessor
-    processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
-    model = AutoModelForCausalLM.from_pretrained(
-        model_id, torch_dtype=dtype, trust_remote_code=True
-    ).to(device)
-    prompt = "<DETAILED_CAPTION>"
-    def run_one(image):
-        inputs = processor(text=prompt, images=image, return_tensors="pt").to(device, dtype)
-        ids = model.generate(
-            input_ids=inputs["input_ids"],
-            pixel_values=inputs["pixel_values"],
-            max_new_tokens=200,
-            num_beams=3,
-        )
-        text = processor.batch_decode(ids, skip_special_tokens=False)[0]
-        return str(processor.post_process_generation(text, task=prompt, image_size=(image.width, image.height)).get(prompt, "")).strip()
-except Exception:
+import transformers
+tf_major = int(str(getattr(transformers, "__version__", "4")).split(".")[0])
+
+use_blip = tf_major >= 5 or "blip" in model_id.lower()
+if not use_blip:
+    try:
+        from transformers import AutoModelForCausalLM, AutoProcessor
+        processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
+        model = AutoModelForCausalLM.from_pretrained(
+            model_id, torch_dtype=dtype, trust_remote_code=True
+        ).to(device)
+        prompt = "<DETAILED_CAPTION>"
+        def run_one(image):
+            inputs = processor(text=prompt, images=image, return_tensors="pt").to(device, dtype)
+            ids = model.generate(
+                input_ids=inputs["input_ids"],
+                pixel_values=inputs["pixel_values"],
+                max_new_tokens=200,
+                num_beams=3,
+            )
+            text = processor.batch_decode(ids, skip_special_tokens=False)[0]
+            return str(processor.post_process_generation(text, task=prompt, image_size=(image.width, image.height)).get(prompt, "")).strip()
+    except Exception:
+        use_blip = True
+
+if use_blip:
     from transformers import BlipProcessor, BlipForConditionalGeneration
-    blip_id = "Salesforce/blip-image-captioning-large"
+    blip_id = model_id if "blip" in model_id.lower() else "Salesforce/blip-image-captioning-large"
     processor = BlipProcessor.from_pretrained(blip_id)
     model = BlipForConditionalGeneration.from_pretrained(blip_id, torch_dtype=dtype).to(device)
     def run_one(image):
