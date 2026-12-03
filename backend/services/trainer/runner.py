@@ -102,6 +102,33 @@ class TrainerRunner:
         raise ValueError(f"Unsupported trainer backend: {backend}")
 
     def _row_to_out(self, row: Dict[str, Any]) -> TrainingJobOut:
+        progress = row["progress"]
+        phase = "准备中"
+        error_message = row["error_message"]
+        if row["trainer_backend"] == "ai_toolkit" and row["status"] != "completed":
+            # Repair legacy percentages derived from loading/cache bars on read.
+            progress = 0
+            log_path = Path(row["log_path"])
+            if log_path.is_file():
+                adapter = self._get_adapter("ai_toolkit")
+                steps = json.loads(row.get("params_json") or "{}").get("steps", 0)
+                with log_path.open(encoding="utf-8", errors="replace") as stream:
+                    for line in stream:
+                        for marker, label in (
+                            ("Loading", "加载模型"),
+                            ("Quantizing", "量化模型"),
+                            ("Caching latents", "图像缓存"),
+                            ("Caching text", "文本缓存"),
+                            ("Encoding text cache", "文本缓存"),
+                        ):
+                            if marker in line:
+                                phase = label
+                        if "CUDA out of memory" in line:
+                            error_message = f"显存不足（{phase}阶段），详见训练日志。"
+                        value = adapter.parse_progress(line, steps)
+                        if value is not None:
+                            progress = value
+                            phase = "训练中"
         return TrainingJobOut(
             id=row["id"],
             dataset_id=row["dataset_id"],
@@ -111,10 +138,11 @@ class TrainerRunner:
             preset_name=row["preset_name"],
             params=json.loads(row.get("params_json") or "{}"),
             status=row["status"],
-            progress=row["progress"],
+            progress=progress,
+            phase="已完成" if row["status"] == "completed" else phase,
             log_path=row["log_path"],
             output_lora_path=row["output_lora_path"],
-            error_message=row["error_message"],
+            error_message=error_message,
             created_at=row["created_at"],
             finished_at=row["finished_at"],
         )

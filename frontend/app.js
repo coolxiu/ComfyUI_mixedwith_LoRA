@@ -430,7 +430,8 @@ async function refreshTrainingJobs() {
         <div>
           <strong>${j.name}</strong>
           <span class="tag">${j.trainer_backend}</span>
-          <span class="tag ${statusBadgeClass(j.status)}">${j.status} · ${j.progress}%</span>
+          <span class="tag ${statusBadgeClass(j.status)}">${j.status} · 训练 ${j.progress}%</span>
+          <span class="tag">${j.phase || "阶段信息等待服务更新"}</span>
         </div>
         <div style="display:flex;gap:6px;">
           <button class="btn secondary sm" data-log="${j.id}">查看日志</button>

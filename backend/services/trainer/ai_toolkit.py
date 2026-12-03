@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
+import re
 from typing import List
 
 import yaml
@@ -89,4 +90,18 @@ class AiToolkitTrainer(BaseTrainer):
         python_exe = self.backend_cfg.python_executable or "python"
         raw_repo_path = self.backend_cfg.repo_path or "."
         repo_path = PurePosixPath(raw_repo_path) if raw_repo_path.startswith("/") else Path(raw_repo_path)
-        return [python_exe, str(repo_path / "run.py"), str(config_path)]
+        bootstrap = Path(__file__).with_name("ai_toolkit_bootstrap.py")
+        return [python_exe, str(bootstrap), str(repo_path), str(config_path)]
+
+    def parse_progress(self, log_line: str, total_steps: int):
+        # Only the named training bar is authoritative. Model/cache tqdm bars
+        # may also reach 100%, but are not training steps.
+        line = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", log_line)
+        match = re.search(r"(?:^|\]\s*)[\w-]+_[0-9a-f]{6}:\s*\d+%\|[^|]*\|\s*(\d+)/(\d+)\s*\[", line)
+        if not match or total_steps <= 0:
+            return None
+        current, total = map(int, match.groups())
+        if total != total_steps or not 0 <= current <= total:
+            return None
+        # Completion is only committed after successful exit and artifact sync.
+        return min(99, current * 100 // total)

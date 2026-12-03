@@ -67,6 +67,7 @@ class TrainingJobOut(BaseModel):
     params: Dict[str, Any]
     status: str
     progress: int
+    phase: str = ""
     log_path: str
     output_lora_path: str
     error_message: str

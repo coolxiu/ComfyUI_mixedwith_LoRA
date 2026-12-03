@@ -125,7 +125,10 @@ def test_ai_toolkit_and_kohya_adapters(tmp_path: Path):
     assert process["network"]["linear"] == spec.lora_rank
     assert process["train"]["lr"] == spec.learning_rate
     assert process["train"]["steps"] == spec.steps
-    assert ai_adapter.build_command(ai_cfg_path, spec)[:2] == ["/venv/bin/python", "/opt/ai-toolkit/run.py"]
+    command = ai_adapter.build_command(ai_cfg_path, spec)
+    assert command[0] == "/venv/bin/python"
+    assert command[1].endswith("ai_toolkit_bootstrap.py")
+    assert command[2:] == ["/opt/ai-toolkit", str(ai_cfg_path)]
 
     kohya_adapter = KohyaTrainer(TrainerBackendConfig(python_executable="/venv/bin/python", repo_path="/opt/sd-scripts"))
     with pytest.raises(ValueError, match="only supports SDXL"):
