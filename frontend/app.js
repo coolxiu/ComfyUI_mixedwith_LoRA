@@ -1,8 +1,45 @@
 let selectedDatasetId = null;
 let presetsCache = [];
+let templatesCache = [];
 let logEventSource = null;
 let uploadedInputImage = null;
 let uploadedPoseImage = null;
+
+function syncExtraLoraVisibility() {
+  const l2 = document.getElementById("gen-lora-2").value;
+  document.getElementById("lora-2-strength-wrap").classList.toggle("hidden", !l2);
+  document.getElementById("lora-2-row").classList.toggle("single-col", !l2);
+
+  const l3 = document.getElementById("gen-lora-3").value;
+  document.getElementById("lora-3-strength-wrap").classList.toggle("hidden", !l3);
+  document.getElementById("lora-3-row").classList.toggle("single-col", !l3);
+}
+
+function syncTemplateSections() {
+  const tplName = document.getElementById("gen-template").value;
+  const tpl = templatesCache.find((t) => t.name === tplName);
+  const needsImg = tpl && tpl.placeholders && tpl.placeholders.includes("INPUT_IMAGE");
+  document.getElementById("img2img-section").classList.toggle("hidden", !needsImg);
+}
+
+function syncSweepVisibility() {
+  const hasSweep = document.getElementById("gen-sweep").value.trim().length > 0;
+  const wrap = document.getElementById("single-strength-wrap");
+  wrap.style.opacity = hasSweep ? "0.45" : "1";
+}
+
+document.getElementById("gen-lora-2").addEventListener("change", syncExtraLoraVisibility);
+document.getElementById("gen-lora-3").addEventListener("change", syncExtraLoraVisibility);
+document.getElementById("gen-template").addEventListener("change", syncTemplateSections);
+document.getElementById("gen-sweep").addEventListener("input", syncSweepVisibility);
+
+const lightbox = document.getElementById("lightbox");
+const lightboxImg = document.getElementById("lightbox-img");
+lightbox.addEventListener("click", () => lightbox.classList.add("hidden"));
+function openLightbox(url) {
+  lightboxImg.src = url;
+  lightbox.classList.remove("hidden");
+}
 
 function showToast(msg) {
   const el = document.getElementById("toast");
@@ -344,6 +381,7 @@ async function refreshLoras() {
       sel.appendChild(opt);
     });
   });
+  syncExtraLoraVisibility();
 }
 
 document.getElementById("scan-loras-btn").addEventListener("click", async () => {
@@ -354,40 +392,43 @@ document.getElementById("scan-loras-btn").addEventListener("click", async () => 
 
 // Generation
 async function refreshTemplates() {
-  const tpls = await api("/api/generation/templates");
+  templatesCache = await api("/api/generation/templates");
   const sel = document.getElementById("gen-template");
   sel.innerHTML = "";
-  tpls.forEach((t) => {
+  templatesCache.forEach((t) => {
     const opt = document.createElement("option");
     opt.value = t.name;
     opt.textContent = `${t.name} (${t.placeholders.length} 个占位符)`;
     sel.appendChild(opt);
   });
+  syncTemplateSections();
+  syncSweepVisibility();
 }
 
 async function refreshGenerations() {
   const jobs = await api("/api/generation/jobs");
   const box = document.getElementById("generation-results");
-  box.innerHTML = jobs.length ? "" : '<div class="item-meta">暂无生图记录</div>';
+  box.innerHTML = jobs.length ? "" : '<div class="item-meta">暂无生图记录，在左侧填写提示词后点击运行即可出图。</div>';
   jobs.forEach((j) => {
     const wrap = document.createElement("div");
-    wrap.className = "list-item";
-    wrap.style.flexDirection = "column";
-    wrap.style.alignItems = "stretch";
+    wrap.className = "gen-job-card";
     const imgsHtml = j.output_images
       .map(
         (img) => `
         <div class="sweep-card">
-          <img src="${img.url}" alt="${img.filename}" />
-          <div class="item-meta">Strength: ${img.lora_strength} · Seed: ${img.seed}</div>
+          <img src="${img.url}" alt="${img.filename}" data-preview="${img.url}" />
+          <div class="caption"><span>Strength: <strong>${img.lora_strength}</strong></span><span>Seed: ${img.seed}</span></div>
         </div>`
       )
       .join("");
     wrap.innerHTML = `
-      <div><strong>${j.prompt}</strong></div>
+      <div style="font-weight:600;font-size:13px;line-height:1.45;">${j.prompt}</div>
       <div class="item-meta">模板: ${j.template_name} · 状态: ${j.status}</div>
       <div class="sweep-grid">${imgsHtml}</div>
     `;
+    wrap.querySelectorAll("[data-preview]").forEach((imgEl) => {
+      imgEl.addEventListener("click", () => openLightbox(imgEl.dataset.preview));
+    });
     box.appendChild(wrap);
   });
 }
@@ -424,11 +465,14 @@ document.getElementById("gen-upload-pose-btn").addEventListener("click", async (
 
 document.getElementById("generate-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const submitBtn = document.getElementById("gen-submit-btn");
   const sweepRaw = document.getElementById("gen-sweep").value.trim();
   let sweep = null;
   if (sweepRaw) {
     sweep = sweepRaw.split(",").map((v) => parseFloat(v.trim())).filter((v) => !Number.isNaN(v));
   }
+  submitBtn.disabled = true;
+  submitBtn.textContent = "5080 正在生成中...";
   try {
     await api("/api/generation/jobs", {
       method: "POST",
@@ -457,6 +501,9 @@ document.getElementById("generate-form").addEventListener("submit", async (e) =>
     refreshStatus();
   } catch (err) {
     showToast(err.message);
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = "运行 ComfyUI 工作流";
   }
 });
 
