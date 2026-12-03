@@ -132,6 +132,11 @@
         <div class="card">
           <h2>工作流生图 &amp; 权重对比</h2>
           <form id="generate-form" class="form-stack">
+            <div class="mode-switch" role="tablist">
+              <button type="button" class="mode-btn active" data-gen-mode="txt2img">文生图 (Txt2Img)</button>
+              <button type="button" class="mode-btn" data-gen-mode="img2img">图生图 / 人物精修 (Img2Img)</button>
+            </div>
+
             <label>ComfyUI 工作流模板 <select id="gen-template"></select></label>
 
             <div class="sub-box">
@@ -140,22 +145,24 @@
                 <select id="gen-lora"></select>
               </label>
 
-              <div id="lora-2-row" class="row-lora single-col">
-                <label>LoRA 2（可选，如写实皮肤）
-                  <select id="gen-lora-2"></select>
-                </label>
-                <label id="lora-2-strength-wrap" class="hidden">LoRA 2 权重
-                  <input type="number" id="gen-lora-2-strength" value="0.4" step="0.05" min="0" max="2" />
-                </label>
-              </div>
+              <div id="extra-loras-wrap" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+                <div id="lora-2-row" class="row-lora single-col">
+                  <label>LoRA 2（可选，如写实皮肤）
+                    <select id="gen-lora-2"></select>
+                  </label>
+                  <label id="lora-2-strength-wrap" class="hidden">LoRA 2 权重
+                    <input type="number" id="gen-lora-2-strength" value="0.4" step="0.05" min="0" max="2" />
+                  </label>
+                </div>
 
-              <div id="lora-3-row" class="row-lora single-col">
-                <label>LoRA 3（可选，如解剖学细节）
-                  <select id="gen-lora-3"></select>
-                </label>
-                <label id="lora-3-strength-wrap" class="hidden">LoRA 3 权重
-                  <input type="number" id="gen-lora-3-strength" value="0.35" step="0.05" min="0" max="2" />
-                </label>
+                <div id="lora-3-row" class="row-lora single-col">
+                  <label>LoRA 3（可选，如解剖学细节）
+                    <select id="gen-lora-3"></select>
+                  </label>
+                  <label id="lora-3-strength-wrap" class="hidden">LoRA 3 权重
+                    <input type="number" id="gen-lora-3-strength" value="0.35" step="0.05" min="0" max="2" />
+                  </label>
+                </div>
               </div>
             </div>
 

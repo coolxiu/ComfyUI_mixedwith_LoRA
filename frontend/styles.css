@@ -185,6 +185,33 @@ textarea { resize: vertical; line-height: 1.5; }
 }
 .sub-box-title { font-size: 12px; font-weight: 600; color: #a5b4fc; margin-bottom: 2px; }
 
+.mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.mode-btn {
+  border: none;
+  border-radius: 7px;
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  background: transparent;
+  color: var(--muted);
+  transition: all 0.16s ease;
+}
+.mode-btn:hover { color: var(--text); }
+.mode-btn.active {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  color: #fff;
+  box-shadow: 0 3px 10px var(--accent-glow);
+}
+
 .btn {
   border: none;
   border-radius: var(--radius-sm);

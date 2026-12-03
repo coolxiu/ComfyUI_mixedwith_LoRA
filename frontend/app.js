@@ -1,6 +1,7 @@
 let selectedDatasetId = null;
 let presetsCache = [];
 let templatesCache = [];
+let currentGenMode = "txt2img"; // "txt2img" | "img2img"
 let logEventSource = null;
 let uploadedInputImage = null;
 let uploadedPoseImage = null;
@@ -15,12 +16,43 @@ function syncExtraLoraVisibility() {
   document.getElementById("lora-3-row").classList.toggle("single-col", !l3);
 }
 
-function syncTemplateSections() {
-  const tplName = document.getElementById("gen-template").value;
-  const tpl = templatesCache.find((t) => t.name === tplName);
-  const needsImg = tpl && tpl.placeholders && tpl.placeholders.includes("INPUT_IMAGE");
-  document.getElementById("img2img-section").classList.toggle("hidden", !needsImg);
+function renderTemplateOptionsForMode() {
+  const sel = document.getElementById("gen-template");
+  const prev = sel.value;
+  const filtered = templatesCache.filter((t) => {
+    const isImg2Img = t.placeholders && t.placeholders.includes("INPUT_IMAGE");
+    return currentGenMode === "img2img" ? isImg2Img : !isImg2Img;
+  });
+  const list = filtered.length ? filtered : templatesCache;
+  sel.innerHTML = "";
+  list.forEach((t) => {
+    const opt = document.createElement("option");
+    opt.value = t.name;
+    opt.textContent = `${t.name} (${t.placeholders.length} 个占位符)`;
+    sel.appendChild(opt);
+  });
+  if (list.some((t) => t.name === prev)) sel.value = prev;
+  syncTemplateSections();
 }
+
+function syncTemplateSections() {
+  const isImgMode = currentGenMode === "img2img";
+  document.getElementById("img2img-section").classList.toggle("hidden", !isImgMode);
+  document.getElementById("extra-loras-wrap").classList.toggle("hidden", !isImgMode);
+  syncExtraLoraVisibility();
+}
+
+function setGenMode(mode) {
+  currentGenMode = mode;
+  document.querySelectorAll(".mode-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.genMode === mode);
+  });
+  renderTemplateOptionsForMode();
+}
+
+document.querySelectorAll(".mode-btn").forEach((btn) => {
+  btn.addEventListener("click", () => setGenMode(btn.dataset.genMode));
+});
 
 function syncSweepVisibility() {
   const hasSweep = document.getElementById("gen-sweep").value.trim().length > 0;
@@ -393,15 +425,7 @@ document.getElementById("scan-loras-btn").addEventListener("click", async () => 
 // Generation
 async function refreshTemplates() {
   templatesCache = await api("/api/generation/templates");
-  const sel = document.getElementById("gen-template");
-  sel.innerHTML = "";
-  templatesCache.forEach((t) => {
-    const opt = document.createElement("option");
-    opt.value = t.name;
-    opt.textContent = `${t.name} (${t.placeholders.length} 个占位符)`;
-    sel.appendChild(opt);
-  });
-  syncTemplateSections();
+  renderTemplateOptionsForMode();
   syncSweepVisibility();
 }
 
@@ -480,12 +504,12 @@ document.getElementById("generate-form").addEventListener("submit", async (e) =>
       body: JSON.stringify({
         template_name: document.getElementById("gen-template").value,
         lora_id: document.getElementById("gen-lora").value || null,
-        lora_2_id: document.getElementById("gen-lora-2").value || null,
+        lora_2_id: currentGenMode === "img2img" ? (document.getElementById("gen-lora-2").value || null) : null,
         lora_2_strength: parseFloat(document.getElementById("gen-lora-2-strength").value),
-        lora_3_id: document.getElementById("gen-lora-3").value || null,
+        lora_3_id: currentGenMode === "img2img" ? (document.getElementById("gen-lora-3").value || null) : null,
         lora_3_strength: parseFloat(document.getElementById("gen-lora-3-strength").value),
-        input_image: uploadedInputImage,
-        pose_image: uploadedPoseImage,
+        input_image: currentGenMode === "img2img" ? uploadedInputImage : null,
+        pose_image: currentGenMode === "img2img" ? uploadedPoseImage : null,
         denoise: parseFloat(document.getElementById("gen-denoise").value),
         controlnet_strength: parseFloat(document.getElementById("gen-cn-strength").value),
         prompt: document.getElementById("gen-prompt").value,
