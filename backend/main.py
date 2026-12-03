@@ -36,7 +36,8 @@ def create_app(
 
     db = Database(data_dir / "studio.db")
     gpu_lock = SingleGPULock()
-    dataset_service = DatasetService(db, data_dir)
+    caption_py = cfg.trainers.ai_toolkit.python_executable or cfg.trainers.kohya.python_executable
+    dataset_service = DatasetService(db, data_dir, caption_python=caption_py)
     lora_sync = LoRASyncService(db, comfy_loras_dir, sync_mode=cfg.comfyui.lora_sync_mode)
     comfy_client = ComfyUIClient(
         cfg=cfg,

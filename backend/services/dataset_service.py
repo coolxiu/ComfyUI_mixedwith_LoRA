@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import json
 import re
 import shutil
+import subprocess
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,12 +41,69 @@ def strip_identity_traits(caption: str) -> str:
     for pat in _COMPILED_TRAIT_PATTERNS:
         cleaned = pat.sub("", cleaned)
     # Clean up dangling conjunctions / repeated commas / extra whitespace
+    cleaned = re.sub(r"\b(arafed|araffe)\b", "a", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\byoung girl\b", "woman", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\bwith\s*(?=,|$|\.)", "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\bwith\s+and\b", "with", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\ba\s+a\b", "a", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r",\s*,+", ", ", cleaned)
     cleaned = re.sub(r"\s{2,}", " ", cleaned)
     cleaned = re.sub(r"\s+([,.])", r"\1", cleaned)
     return cleaned.strip(" ,.")
+
+
+CAPTION_SUBPROCESS_SCRIPT = r"""
+import json, sys
+from pathlib import Path
+import torch
+from PIL import Image
+from transformers import PretrainedConfig
+
+if not hasattr(PretrainedConfig, "forced_bos_token_id"):
+    PretrainedConfig.forced_bos_token_id = None
+
+payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+image_paths = [Path(p) for p in payload["images"]]
+model_id = payload["model_id"]
+out_path = Path(payload["out_json"])
+
+device = "cuda" if torch.cuda.is_available() else "cpu"
+dtype = torch.float16 if device == "cuda" else torch.float32
+
+try:
+    from transformers import AutoModelForCausalLM, AutoProcessor
+    processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
+    model = AutoModelForCausalLM.from_pretrained(
+        model_id, torch_dtype=dtype, trust_remote_code=True
+    ).to(device)
+    prompt = "<DETAILED_CAPTION>"
+    def run_one(image):
+        inputs = processor(text=prompt, images=image, return_tensors="pt").to(device, dtype)
+        ids = model.generate(
+            input_ids=inputs["input_ids"],
+            pixel_values=inputs["pixel_values"],
+            max_new_tokens=200,
+            num_beams=3,
+        )
+        text = processor.batch_decode(ids, skip_special_tokens=False)[0]
+        return str(processor.post_process_generation(text, task=prompt, image_size=(image.width, image.height)).get(prompt, "")).strip()
+except Exception:
+    from transformers import BlipProcessor, BlipForConditionalGeneration
+    blip_id = "Salesforce/blip-image-captioning-large"
+    processor = BlipProcessor.from_pretrained(blip_id)
+    model = BlipForConditionalGeneration.from_pretrained(blip_id, torch_dtype=dtype).to(device)
+    def run_one(image):
+        inputs = processor(image, return_tensors="pt").to(device, dtype)
+        ids = model.generate(**inputs, max_new_tokens=80)
+        return processor.decode(ids[0], skip_special_tokens=True).strip()
+
+results = {}
+for p in image_paths:
+    image = Image.open(p).convert("RGB")
+    results[str(p)] = run_one(image)
+
+out_path.write_text(json.dumps(results, ensure_ascii=False), encoding="utf-8")
+"""
 
 
 def sanitize_filename(filename: str) -> str:
@@ -57,10 +117,11 @@ def sanitize_filename(filename: str) -> str:
 
 
 class DatasetService:
-    def __init__(self, db: Database, data_dir: Path) -> None:
+    def __init__(self, db: Database, data_dir: Path, caption_python: str = "") -> None:
         self.db = db
         self.datasets_root = Path(data_dir) / "datasets"
         self.datasets_root.mkdir(parents=True, exist_ok=True)
+        self.caption_python = caption_python
 
     def create_dataset(self, payload: DatasetCreate) -> DatasetOut:
         dataset_id = f"ds_{uuid.uuid4().hex[:10]}"
@@ -202,40 +263,37 @@ class DatasetService:
         return {"updated": updated}
 
     def _caption_with_florence2(self, image_paths: List[Path], model_id: str) -> Dict[Path, str]:
+        # Prefer isolated trainer venv python (which already has RTX 5080 torch+transformers)
+        # so Studio's lightweight .venv doesn't need duplicate 4GB ML packages and VRAM frees on exit.
+        py_exe = self.caption_python if (self.caption_python and Path(self.caption_python).exists()) else sys.executable
+        work_dir = image_paths[0].parent / ".caption_tmp"
+        work_dir.mkdir(parents=True, exist_ok=True)
+        script_path = work_dir / "run_caption.py"
+        in_json = work_dir / "input.json"
+        out_json = work_dir / "output.json"
+
+        script_path.write_text(CAPTION_SUBPROCESS_SCRIPT.strip() + "\n", encoding="utf-8")
+        in_json.write_text(
+            json.dumps({"images": [str(p) for p in image_paths], "model_id": model_id, "out_json": str(out_json)}),
+            encoding="utf-8",
+        )
         try:
-            import torch  # type: ignore
-            from PIL import Image
-            from transformers import AutoModelForCausalLM, AutoProcessor  # type: ignore
-        except ImportError as exc:
-            raise RuntimeError(
-                "Florence-2 auto-captioning requires 'torch' and 'transformers' installed in this environment. "
-                "Run on your RTX 5080 host or use backend='mock' for local testing."
-            ) from exc
-
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        dtype = torch.float16 if device == "cuda" else torch.float32
-        processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
-        model = AutoModelForCausalLM.from_pretrained(
-            model_id, torch_dtype=dtype, trust_remote_code=True
-        ).to(device)
-
-        prompt = "<DETAILED_CAPTION>"
-        results: Dict[Path, str] = {}
-        for img_path in image_paths:
-            image = Image.open(img_path).convert("RGB")
-            inputs = processor(text=prompt, images=image, return_tensors="pt").to(device, dtype)
-            generated_ids = model.generate(
-                input_ids=inputs["input_ids"],
-                pixel_values=inputs["pixel_values"],
-                max_new_tokens=256,
-                num_beams=3,
+            proc = subprocess.run(
+                [py_exe, str(script_path), str(in_json)],
+                capture_output=True,
+                text=True,
+                timeout=600,
+                check=False,
             )
-            generated_text = processor.batch_decode(generated_ids, skip_special_tokens=False)[0]
-            parsed = processor.post_process_generation(
-                generated_text, task=prompt, image_size=(image.width, image.height)
-            )
-            results[img_path] = str(parsed.get(prompt, "")).strip()
-        return results
+            if proc.returncode != 0:
+                err_tail = (proc.stderr or proc.stdout or "").strip()[-500:]
+                raise RuntimeError(
+                    f"Auto-caption failed using {py_exe}: {err_tail or 'exit ' + str(proc.returncode)}"
+                )
+            raw_map = json.loads(out_json.read_text(encoding="utf-8"))
+            return {Path(k): str(v) for k, v in raw_map.items()}
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
 
     def auto_caption_dataset(
         self,
