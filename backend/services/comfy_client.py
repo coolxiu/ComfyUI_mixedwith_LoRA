@@ -299,7 +299,8 @@ class ComfyUIClient:
                 f"{self.base_url}/prompt",
                 json={"prompt": workflow, "client_id": client_id},
             )
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise RuntimeError(f"ComfyUI rejected workflow (HTTP {resp.status_code}): {resp.text[:600]}")
             prompt_id = resp.json()["prompt_id"]
 
             # Poll /history/{prompt_id} until outputs appear
