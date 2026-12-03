@@ -7,11 +7,15 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <div class="bg-canvas" aria-hidden="true"></div>
+
   <header class="topbar">
     <div class="brand">
-      <span class="dot"></span>
-      <h1>ComfyUI + LoRA Studio</h1>
-      <span class="tag">RTX 5080 Workbench</span>
+      <div class="brand-logo">CL</div>
+      <div class="brand-text">
+        <h1>ComfyUI + LoRA Studio</h1>
+        <div class="subtitle">RTX 5080 个人炼丹与工作流生图闭环</div>
+      </div>
     </div>
     <div class="status-pills">
       <span id="gpu-pill" class="pill pill-idle">GPU: Idle</span>
@@ -20,27 +24,61 @@
     </div>
   </header>
 
-  <div class="tabs-wrap">
-    <nav class="tabs">
-      <button class="tab active" data-tab="datasets">1. 数据集 &amp; 打标</button>
-      <button class="tab" data-tab="training">2. LoRA 训练</button>
-      <button class="tab" data-tab="loras">3. LoRA 资产库</button>
-      <button class="tab" data-tab="generate">4. 生图 &amp; 权重对比</button>
+  <div class="stepper-wrap">
+    <nav class="stepper" role="tablist">
+      <button class="step-tab active" data-tab="datasets">
+        <span class="step-num">01</span>
+        <div class="step-body">
+          <div class="step-title">数据集 &amp; 打标 <span id="badge-datasets" class="step-count">0</span></div>
+          <div class="step-desc">上传照片、设置触发词与自动打标</div>
+        </div>
+      </button>
+      <button class="step-tab" data-tab="training">
+        <span class="step-num">02</span>
+        <div class="step-body">
+          <div class="step-title">LoRA 微调训练 <span id="badge-jobs" class="step-count">0</span></div>
+          <div class="step-desc">自动释放显存、实时日志与进度</div>
+        </div>
+      </button>
+      <button class="step-tab" data-tab="loras">
+        <span class="step-num">03</span>
+        <div class="step-body">
+          <div class="step-title">LoRA 资产库 <span id="badge-loras" class="step-count">0</span></div>
+          <div class="step-desc">已同步到 ComfyUI 的专属权重</div>
+        </div>
+      </button>
+      <button class="step-tab" data-tab="generate">
+        <span class="step-num">04</span>
+        <div class="step-body">
+          <div class="step-title">工作流生图对比 <span id="badge-gens" class="step-count">0</span></div>
+          <div class="step-desc">文生图 / 图生图精修与权重扫参</div>
+        </div>
+      </button>
     </nav>
   </div>
 
   <main class="container">
-    <!-- TAB 1: DATASETS -->
+    <!-- STEP 1: DATASETS -->
     <section id="tab-datasets" class="panel active">
       <div class="grid-2">
         <div class="card">
-          <h2>新建数据集</h2>
+          <div class="card-header">
+            <div>
+              <h2>新建训练集</h2>
+              <div class="card-sub">建议准备 16~22 张清晰照片，一半以上为近景特写</div>
+            </div>
+          </div>
           <form id="create-dataset-form" class="form-stack">
-            <label>名称 <input type="text" id="ds-name" placeholder="例如：little_C 人物高还原" required /></label>
-            <label>触发词 (Trigger Word) <input type="text" id="ds-trigger" placeholder="例如：little_C" /></label>
+            <label>数据集名称
+              <input type="text" id="ds-name" placeholder="例如：little_C_v2" required />
+            </label>
+            <label>触发词 (Trigger Word)
+              <span class="label-hint">人物建议带上人种锚定，如 little_C, a young East Asian woman</span>
+              <input type="text" id="ds-trigger" placeholder="例如：little_C, a young East Asian woman" />
+            </label>
             <label>目标底模架构
               <select id="ds-family">
-                <option value="flux">Flux.1 FP8 (推荐)</option>
+                <option value="flux">Flux.1 FP8（高还原推荐）</option>
                 <option value="sdxl">SDXL</option>
               </select>
             </label>
@@ -52,32 +90,49 @@
         </div>
 
         <div class="card">
-          <div class="row-between">
-            <h2 id="selected-ds-title">选择一个数据集管理图片与打标</h2>
-            <button id="apply-trigger-btn" class="btn secondary sm" disabled>批量前置触发词</button>
+          <div class="card-header">
+            <div>
+              <h2 id="selected-ds-title">请先在左侧选择或创建一个数据集</h2>
+              <div class="card-sub">支持拖拽多图上传，自动生成 .txt 打标并剔除五官与体型词</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="apply-trigger-btn" class="btn secondary sm" disabled>批量前置触发词</button>
+              <button id="goto-train-btn" class="btn ghost-accent sm" disabled>去第 2 步开训 →</button>
+            </div>
           </div>
-          <div class="upload-bar">
-            <input type="file" id="ds-image-input" accept="image/png,image/jpeg,image/webp" multiple disabled />
-            <button id="upload-images-btn" class="btn primary sm" disabled>上传图片</button>
-            <select id="auto-caption-backend" disabled>
-              <option value="florence2">Florence-2 自动打标（5080）</option>
-              <option value="mock">Mock 自动打标（联调）</option>
-            </select>
-            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);">
-              <input type="checkbox" id="strip-identity-chk" checked disabled /> 剔除五官/体型词
-            </label>
-            <button id="auto-caption-btn" class="btn secondary sm" disabled>一键自动打标</button>
+
+          <div id="ds-dropzone" class="dropzone">
+            <div class="dropzone-hint">将照片拖到此处，或点击下方选择文件批量上传（支持 PNG / JPG / WebP）</div>
+            <div class="upload-bar">
+              <input type="file" id="ds-image-input" accept="image/png,image/jpeg,image/webp" multiple disabled />
+              <button id="upload-images-btn" class="btn primary sm" disabled>上传图片</button>
+              <select id="auto-caption-backend" disabled>
+                <option value="florence2">Florence-2 自动打标（5080）</option>
+                <option value="mock">Mock 自动打标（联调）</option>
+              </select>
+              <label style="display:inline-flex;flex-direction:row;align-items:center;gap:5px;font-size:12px;color:var(--text-soft);">
+                <input type="checkbox" id="strip-identity-chk" checked disabled /> 剔除五官/体型词
+              </label>
+              <button id="auto-caption-btn" class="btn secondary sm" disabled>一键自动打标</button>
+            </div>
           </div>
+
           <div id="dataset-images" class="image-caption-grid"></div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 2: TRAINING -->
+    <!-- STEP 2: TRAINING -->
     <section id="tab-training" class="panel">
       <div class="grid-2">
         <div class="card">
-          <h2>启动 LoRA 微调任务</h2>
+          <div class="card-header">
+            <div>
+              <h2>启动 LoRA 微调</h2>
+              <div class="card-sub">开训前自动检测 ComfyUI 并卸载显存，保护 5080 不 OOM</div>
+            </div>
+            <button type="button" id="fill-5080-best-btn" class="btn ghost-accent sm">套用高还原推荐参数</button>
+          </div>
           <form id="start-train-form" class="form-stack">
             <label>任务名称 <input type="text" id="tr-name" placeholder="例如：little_C_v2" required /></label>
             <label>选择数据集 <select id="tr-dataset" required></select></label>
@@ -99,38 +154,50 @@
               <label>学习率 (LR) <input type="number" id="tr-lr" value="0.0002" step="0.00001" /></label>
               <label>LoRA Rank <input type="number" id="tr-rank" value="32" min="4" max="128" /></label>
             </div>
-            <button type="submit" class="btn primary">启动训练（自动释放 ComfyUI 显存）</button>
+            <button type="submit" class="btn primary lg">启动 5080 LoRA 训练</button>
           </form>
         </div>
 
         <div class="card">
-          <div class="row-between">
-            <h2>训练任务与实时日志</h2>
-            <button id="refresh-jobs-btn" class="btn secondary sm">刷新</button>
+          <div class="card-header">
+            <div>
+              <h2>训练队列与实时日志</h2>
+              <div class="card-sub">训练完成后权重自动拷贝到 ComfyUI models/loras 目录</div>
+            </div>
+            <button id="refresh-jobs-btn" class="btn secondary sm">刷新状态</button>
           </div>
           <div id="training-jobs-list" class="list-stack"></div>
-          <h3 class="mt">实时日志流</h3>
+          <h3 class="mt">实时日志流 (SSE)</h3>
           <pre id="train-log-box" class="log-box">选择一个训练任务查看实时日志...</pre>
         </div>
       </div>
     </section>
 
-    <!-- TAB 3: LORAS -->
+    <!-- STEP 3: LORAS -->
     <section id="tab-loras" class="panel">
       <div class="card">
-        <div class="row-between">
-          <h2>已同步到 ComfyUI 的 LoRA 列表</h2>
+        <div class="card-header">
+          <div>
+            <h2>已同步的 LoRA 资产库</h2>
+            <div class="card-sub">自动收录训练产出，也可一键扫描 ComfyUI models/loras 已有权重</div>
+          </div>
           <button id="scan-loras-btn" class="btn primary sm">扫描 ComfyUI LoRA 目录</button>
         </div>
         <div id="lora-list" class="lora-grid"></div>
       </div>
     </section>
 
-    <!-- TAB 4: GENERATE -->
+    <!-- STEP 4: GENERATE -->
     <section id="tab-generate" class="panel">
       <div class="grid-2">
         <div class="card">
-          <h2>工作流生图 &amp; 权重对比</h2>
+          <div class="card-header">
+            <div>
+              <h2>工作流生图 &amp; 权重对比</h2>
+              <div class="card-sub">先选生成模式，再挑模板与 LoRA</div>
+            </div>
+          </div>
+
           <form id="generate-form" class="form-stack">
             <div class="mode-switch" role="tablist">
               <button type="button" class="mode-btn active" data-gen-mode="txt2img">文生图 (Txt2Img)</button>
@@ -140,7 +207,10 @@
             <label>ComfyUI 工作流模板 <select id="gen-template"></select></label>
 
             <div class="sub-box">
-              <div class="sub-box-title">LoRA 配置</div>
+              <div class="sub-box-title">
+                <span>LoRA 配置</span>
+                <span id="lora-mode-hint" class="label-hint">单 LoRA 快速出图</span>
+              </div>
               <label>主 LoRA（专属人物 / 主风格）
                 <select id="gen-lora"></select>
               </label>
@@ -166,27 +236,41 @@
               </div>
             </div>
 
-            <!-- Auto-shown only for Img2Img / ControlNet workflows -->
+            <!-- Img2Img / ControlNet controls (only in img2img mode) -->
             <div id="img2img-section" class="sub-box hidden">
-              <div class="sub-box-title">图生图 &amp; 姿态控制（当前模板需要）</div>
+              <div class="sub-box-title">
+                <span>图生图 &amp; 姿态控制</span>
+                <span class="label-hint">自动推送到 ComfyUI</span>
+              </div>
               <div class="row-2">
                 <label>Denoise 重绘幅度 <input type="number" id="gen-denoise" value="0.80" step="0.02" min="0.05" max="1" /></label>
                 <label>OpenPose 强度 <input type="number" id="gen-cn-strength" value="0.75" step="0.05" min="0" max="2" /></label>
               </div>
-              <div class="upload-bar" style="margin-bottom:0;">
+              <div class="upload-bar">
                 <input type="file" id="gen-input-img-file" accept="image/png,image/jpeg,image/webp" />
                 <button type="button" id="gen-upload-input-btn" class="btn secondary sm">上传原图</button>
               </div>
-              <div id="gen-input-img-label" class="item-meta">未上传原图</div>
-              <div class="upload-bar" style="margin-bottom:0;">
+              <div class="ref-preview-row">
+                <img id="gen-input-thumb" class="ref-thumb hidden" src="" alt="原图预览" />
+                <div id="gen-input-img-label" class="item-meta" style="margin:0;">未上传原图</div>
+              </div>
+              <div class="upload-bar">
                 <input type="file" id="gen-pose-img-file" accept="image/png,image/jpeg,image/webp" />
                 <button type="button" id="gen-upload-pose-btn" class="btn secondary sm">上传姿态图 (可选)</button>
               </div>
-              <div id="gen-pose-img-label" class="item-meta">默认复用原图</div>
+              <div class="ref-preview-row">
+                <img id="gen-pose-thumb" class="ref-thumb hidden" src="" alt="姿态图预览" />
+                <div id="gen-pose-img-label" class="item-meta" style="margin:0;">默认复用原图</div>
+              </div>
             </div>
 
             <label>正向提示词 (Prompt)
-              <textarea id="gen-prompt" rows="4" placeholder="输入英文自然语言描述，记得带上触发词（例如 little_C, a young East Asian woman...）" required></textarea>
+              <textarea id="gen-prompt" rows="4" placeholder="输入自然语言英文描述，记得带上触发词..." required></textarea>
+              <div class="chip-row">
+                <button type="button" class="chip" data-prompt-preset="cafe">☕ 咖啡馆自然抓拍</button>
+                <button type="button" class="chip" data-prompt-preset="seaside">🌊 海边黄金时刻</button>
+                <button type="button" class="chip" data-prompt-preset="street">🌆 都市傍晚街拍</button>
+              </div>
             </label>
 
             <div class="row-3">
@@ -195,8 +279,9 @@
               <label id="single-strength-wrap">单次权重 <input type="number" id="gen-strength" value="0.8" step="0.05" min="0" max="2" /></label>
             </div>
 
-            <label>多权重横向对比 (Strength Sweep，逗号分隔，留空则使用上方单次权重)
-              <input type="text" id="gen-sweep" value="0.6, 0.8, 1.0" placeholder="例如：0.6, 0.8, 1.0（留空则出单张）" />
+            <label>多权重横向对比 (Strength Sweep)
+              <span class="label-hint">逗号分隔，同一 Seed 连跑对比；留空则按上方单次权重出 1 张</span>
+              <input type="text" id="gen-sweep" value="0.6, 0.8, 1.0" placeholder="例如：0.6, 0.8, 1.0" />
             </label>
 
             <details class="collapsible" style="margin-top:0;">
@@ -204,17 +289,17 @@
               <input type="text" id="gen-neg" style="width:100%;" placeholder="lowres, blurry, bad anatomy" />
             </details>
 
-            <button type="submit" id="gen-submit-btn" class="btn primary">运行 ComfyUI 工作流</button>
+            <button type="submit" id="gen-submit-btn" class="btn primary lg">运行 ComfyUI 工作流</button>
           </form>
 
           <details class="collapsible">
-            <summary>高级工具：导入模板 &amp; 探测 ComfyUI 环境</summary>
-            <div class="upload-bar">
+            <summary>高级工具：导入自定义模板 &amp; 探测 ComfyUI 模型</summary>
+            <div class="upload-bar" style="margin-bottom:12px;">
               <input type="file" id="tpl-upload-input" accept=".json" />
               <button id="tpl-upload-btn" class="btn secondary sm">上传模板 (.json)</button>
             </div>
             <div class="row-between" style="margin-bottom:8px;">
-              <span class="item-meta">读取远端 ComfyUI 已安装模型与节点</span>
+              <span class="item-meta" style="margin:0;">探测远端 ComfyUI 底模、LoRA 与节点快照</span>
               <button id="inspect-comfy-btn" class="btn secondary sm">读取 /object_info</button>
             </div>
             <pre id="comfy-env-box" class="log-box" style="height:150px;">点击上方按钮探测远端 ComfyUI 模型并保存快照到 data/comfyui_env_snapshot.json</pre>
@@ -222,9 +307,11 @@
         </div>
 
         <div class="card">
-          <div class="row-between">
-            <h2>生成结果与对比图</h2>
-            <span class="item-meta">点击图片可放大预览</span>
+          <div class="card-header">
+            <div>
+              <h2>生成画廊与对比结果</h2>
+              <div class="card-sub">点击任意图片可全屏放大，支持直接下载原图</div>
+            </div>
           </div>
           <div id="generation-results" class="gen-results"></div>
         </div>
@@ -232,7 +319,10 @@
     </section>
   </main>
 
-  <div id="lightbox" class="lightbox hidden"><img id="lightbox-img" src="" alt="preview" /></div>
+  <div id="lightbox" class="lightbox hidden">
+    <img id="lightbox-img" src="" alt="preview" />
+    <div class="lightbox-hint">点击任意空白处关闭预览</div>
+  </div>
   <div id="toast" class="toast hidden"></div>
   <script src="/static/app.js"></script>
 </body>
