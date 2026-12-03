@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import List
 
 import yaml
@@ -85,5 +85,6 @@ class AiToolkitTrainer(BaseTrainer):
 
     def build_command(self, config_path: Path, spec: TrainSpec) -> List[str]:
         python_exe = self.backend_cfg.python_executable or "python"
-        repo_path = Path(self.backend_cfg.repo_path or ".")
+        raw_repo_path = self.backend_cfg.repo_path or "."
+        repo_path = PurePosixPath(raw_repo_path) if raw_repo_path.startswith("/") else Path(raw_repo_path)
         return [python_exe, str(repo_path / "run.py"), str(config_path)]

@@ -65,6 +65,7 @@ if not hasattr(PretrainedConfig, "forced_bos_token_id"):
 payload = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 image_paths = [Path(p) for p in payload["images"]]
 model_id = payload["model_id"]
+blip_model_path = payload.get("blip_model_path") or "Salesforce/blip-image-captioning-large"
 out_path = Path(payload["out_json"])
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -97,7 +98,7 @@ if not use_blip:
 
 if use_blip:
     from transformers import BlipProcessor, BlipForConditionalGeneration
-    blip_id = model_id if "blip" in model_id.lower() else "Salesforce/blip-image-captioning-large"
+    blip_id = model_id if "blip" in model_id.lower() else blip_model_path
     processor = BlipProcessor.from_pretrained(blip_id)
     model = BlipForConditionalGeneration.from_pretrained(blip_id, torch_dtype=dtype).to(device)
     def run_one(image):
@@ -125,11 +126,18 @@ def sanitize_filename(filename: str) -> str:
 
 
 class DatasetService:
-    def __init__(self, db: Database, data_dir: Path, caption_python: str = "") -> None:
+    def __init__(
+        self,
+        db: Database,
+        data_dir: Path,
+        caption_python: str = "",
+        blip_model_path: str = "Salesforce/blip-image-captioning-large",
+    ) -> None:
         self.db = db
         self.datasets_root = Path(data_dir) / "datasets"
         self.datasets_root.mkdir(parents=True, exist_ok=True)
         self.caption_python = caption_python
+        self.blip_model_path = blip_model_path
 
     def create_dataset(self, payload: DatasetCreate) -> DatasetOut:
         dataset_id = f"ds_{uuid.uuid4().hex[:10]}"
@@ -282,7 +290,14 @@ class DatasetService:
 
         script_path.write_text(CAPTION_SUBPROCESS_SCRIPT.strip() + "\n", encoding="utf-8")
         in_json.write_text(
-            json.dumps({"images": [str(p) for p in image_paths], "model_id": model_id, "out_json": str(out_json)}),
+            json.dumps(
+                {
+                    "images": [str(p) for p in image_paths],
+                    "model_id": model_id,
+                    "blip_model_path": self.blip_model_path,
+                    "out_json": str(out_json),
+                }
+            ),
             encoding="utf-8",
         )
         try:

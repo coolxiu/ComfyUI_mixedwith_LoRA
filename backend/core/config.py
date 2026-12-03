@@ -48,11 +48,16 @@ class StorageConfig(BaseModel):
     presets_dir: str = "./presets"
 
 
+class CaptioningConfig(BaseModel):
+    blip_model_path: str = "Salesforce/blip-image-captioning-large"
+
+
 class AppConfig(BaseModel):
     server: ServerConfig = Field(default_factory=ServerConfig)
     comfyui: ComfyUIConfig = Field(default_factory=ComfyUIConfig)
     trainers: TrainersConfig = Field(default_factory=TrainersConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
+    captioning: CaptioningConfig = Field(default_factory=CaptioningConfig)
 
     def resolve_path(self, raw_path: str, base_dir: Optional[Path] = None) -> Path:
         p = Path(raw_path).expanduser()

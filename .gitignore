@@ -8,3 +8,5 @@ data/
 *.safetensors
 .env
 scripts/comfyui_path.txt
+*.egg-info/
+work/

@@ -66,7 +66,7 @@
   "10": {
     "class_type": "ControlNetLoader",
     "inputs": {
-      "control_net_name": "flux-controlnet-openpose.safetensors"
+      "control_net_name": "flux_openpose_controlnet.safetensors"
     }
   },
   "11": {

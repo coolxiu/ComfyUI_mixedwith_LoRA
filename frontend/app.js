@@ -7,6 +7,8 @@ let logEventSource = null;
 let uploadedInputImage = null;
 let uploadedPoseImage = null;
 
+const LOCAL_FLUX_BASE_MODEL = "D:/AI/models/FLUX.1-dev";
+
 const PROMPT_PRESETS = {
   cafe: "a candid portrait photo of a young East Asian woman with long straight dark hair, sitting by a sunlit cafe window, wearing a soft cream knit sweater and a delicate gold necklace, gentle natural smile, looking at the camera, realistic skin texture with subtle pores, natural window lighting, shot on 35mm lens, shallow depth of field",
   seaside: "a young East Asian woman with long straight dark hair blowing slightly in the sea breeze, wearing a casual white linen shirt, standing near the ocean at golden hour, warm sunlight on her face, relaxed natural expression, realistic skin texture, crisp candid photography, shot on 50mm f/1.8",
@@ -367,14 +369,15 @@ async function loadPresets() {
 
 document.getElementById("fill-5080-best-btn").addEventListener("click", () => {
   document.getElementById("tr-backend").value = "ai_toolkit";
-  if (presetsCache.some((p) => p.name === "flux_fp8_16gb")) {
-    document.getElementById("tr-preset").value = "flux_fp8_16gb";
+  const recommendedPreset = presetsCache.find((p) => p.name === "flux_fp8_16gb");
+  if (recommendedPreset) {
+    document.getElementById("tr-preset").value = recommendedPreset.name;
   }
-  document.getElementById("tr-base-model").value = "black-forest-labs/FLUX.1-dev";
+  document.getElementById("tr-base-model").value = LOCAL_FLUX_BASE_MODEL;
   document.getElementById("tr-steps").value = 1000;
   document.getElementById("tr-lr").value = 0.0002;
   document.getElementById("tr-rank").value = 32;
-  showToast("已套用 5080 人物高还原参数（1000 步 / LR 0.0002 / Rank 32）");
+  showToast("已套用本地 FLUX 基座与 5080 人物高还原参数（1000 步 / LR 0.0002 / Rank 32）");
 });
 
 function statusBadgeClass(status) {

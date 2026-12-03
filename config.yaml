@@ -6,21 +6,21 @@ comfyui:
   # When developing on Mac and running ComfyUI on Windows 5080, change to http://<windows-lan-ip>:8188
   base_url: "http://127.0.0.1:8188"
   # Directory where trained LoRA .safetensors files are synced for ComfyUI to load
-  loras_dir: "./data/comfyui_loras"
+  loras_dir: "D:/Text2image/ComfyUI_windows_portable_nvidia/ComfyUI_windows_portable/ComfyUI/models/loras"
   # "copy" works on both Windows and Linux without admin privileges; "symlink" is optional on POSIX
   lora_sync_mode: "copy"
   # Set to false when connecting to a live ComfyUI instance
-  mock_mode: true
+  mock_mode: false
 
 trainers:
-  default_backend: "mock"
+  default_backend: "ai_toolkit"
   mock:
     python_executable: ""
     repo_path: ""
   ai_toolkit:
     # Point to your isolated RTX 5080 (CUDA 12.8+ / PyTorch 2.6+) ai-toolkit venv
-    python_executable: "/path/to/ai-toolkit/venv/bin/python"
-    repo_path: "/path/to/ai-toolkit"
+    python_executable: "C:/Users/28171/Documents/Codex/2026-11-29/docs-desktop-setup-for-codex-md/work/ai-toolkit/venv/Scripts/python.exe"
+    repo_path: "C:/Users/28171/Documents/Codex/2026-11-29/docs-desktop-setup-for-codex-md/work/ai-toolkit"
   kohya:
     # Point to your isolated kohya_ss / sd-scripts venv
     python_executable: "/path/to/sd-scripts/venv/bin/python"
@@ -30,3 +30,6 @@ storage:
   data_dir: "./data"
   workflows_dir: "./workflows"
   presets_dir: "./presets"
+
+captioning:
+  blip_model_path: "D:/AI/models/blip-image-captioning-large"

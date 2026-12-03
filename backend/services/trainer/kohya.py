@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import List
 
 from backend.core.config import TrainerBackendConfig
@@ -47,7 +47,8 @@ class KohyaTrainer(BaseTrainer):
 
     def build_command(self, config_path: Path, spec: TrainSpec) -> List[str]:
         python_exe = self.backend_cfg.python_executable or "python"
-        repo_path = Path(self.backend_cfg.repo_path or ".")
+        raw_repo_path = self.backend_cfg.repo_path or "."
+        repo_path = PurePosixPath(raw_repo_path) if raw_repo_path.startswith("/") else Path(raw_repo_path)
         script = repo_path / "sdxl_train_network.py"
         run_name = self._safe_run_name(spec)
         return [
