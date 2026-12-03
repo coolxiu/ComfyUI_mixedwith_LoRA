@@ -118,6 +118,13 @@ def test_ai_toolkit_and_kohya_adapters(tmp_path: Path):
     parsed = yaml.safe_load(ai_cfg_path.read_text(encoding="utf-8"))
     assert parsed["config"]["process"][0]["model"]["is_flux"] is True
     assert parsed["config"]["process"][0]["model"]["quantize"] is True
+    process = parsed["config"]["process"][0]
+    assert process["datasets"][0]["cache_latents_to_disk"] is True
+    assert process["train"]["cache_text_embeddings"] is True
+    assert process["datasets"][0]["resolution"] == [spec.resolution]
+    assert process["network"]["linear"] == spec.lora_rank
+    assert process["train"]["lr"] == spec.learning_rate
+    assert process["train"]["steps"] == spec.steps
     assert ai_adapter.build_command(ai_cfg_path, spec)[:2] == ["/venv/bin/python", "/opt/ai-toolkit/run.py"]
 
     kohya_adapter = KohyaTrainer(TrainerBackendConfig(python_executable="/venv/bin/python", repo_path="/opt/sd-scripts"))

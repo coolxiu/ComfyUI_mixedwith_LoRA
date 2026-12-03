@@ -6,6 +6,8 @@ import os
 import shutil
 import signal
 import subprocess
+import time
+import traceback
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -223,6 +225,7 @@ class TrainerRunner:
             kwargs: Dict[str, Any] = {
                 "stdout": asyncio.subprocess.PIPE,
                 "stderr": asyncio.subprocess.STDOUT,
+                "env": {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "PYTHONFAULTHANDLER": "1"},
             }
             if os.name == "nt":
                 kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
@@ -235,22 +238,52 @@ class TrainerRunner:
                 terminate_process_tree(proc)
 
             with log_path.open("w", encoding="utf-8") as log_f:
-                assert proc.stdout is not None
-                while True:
-                    raw_line = await proc.stdout.readline()
-                    if not raw_line:
-                        break
-                    line = raw_line.decode("utf-8", errors="replace")
-                    log_f.write(line)
+                def record(message: str) -> None:
+                    stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+                    log_f.write(f"[{stamp}] {message.rstrip()}\n")
                     log_f.flush()
-                    prog = adapter.parse_progress(line, spec.steps)
-                    if prog is not None:
-                        self.db.execute(
-                            "UPDATE training_jobs SET progress = ? WHERE id = ?",
-                            (prog, job_id),
-                        )
+
+                record(f"[START] job={job_id} pid={proc.pid} backend={adapter.name}")
+                record(f"[COMMAND] {subprocess.list2cmdline(cmd)}")
+                record(f"[PARAMS] model={spec.base_model} resolution={spec.resolution} rank={spec.lora_rank} lr={spec.learning_rate} steps={spec.steps}")
+                record("[INFO] Model loading, quantization and cache preparation precede training steps; silence does not prove compilation or progress.")
+                assert proc.stdout is not None
+                started = last_output = time.monotonic()
+                pending = b""
+                read_task = asyncio.create_task(proc.stdout.read(4096))
+                try:
+                    while True:
+                        done, _ = await asyncio.wait({read_task}, timeout=30)
+                        if not done:
+                            record(f"[HEARTBEAT] pid={proc.pid} elapsed={time.monotonic()-started:.0f}s no_output={time.monotonic()-last_output:.0f}s; waiting for trainer output, not evidence of step progress")
+                            continue
+                        chunk = read_task.result()
+                        last_output = time.monotonic()
+                        pending += chunk.replace(b"\r", b"\n")
+                        lines = pending.split(b"\n")
+                        pending = lines.pop()
+                        if not chunk and pending:
+                            lines.append(pending)
+                            pending = b""
+                        for raw_line in lines:
+                            line = raw_line.decode("utf-8", errors="replace")
+                            if not line.strip():
+                                continue
+                            record(line)
+                            prog = adapter.parse_progress(line, spec.steps)
+                            if prog is not None:
+                                self.db.execute("UPDATE training_jobs SET progress = ? WHERE id = ?", (prog, job_id))
+                        if not chunk:
+                            break
+                        read_task = asyncio.create_task(proc.stdout.read(4096))
+                finally:
+                    if not read_task.done():
+                        read_task.cancel()
+                        await asyncio.gather(read_task, return_exceptions=True)
 
             ret = await proc.wait()
+            with log_path.open("a", encoding="utf-8") as log_f:
+                log_f.write(f"[{datetime.now().astimezone().isoformat()}] [EXIT] code={ret} cancelled={job_id in self._cancelled_jobs}\n")
             finished = datetime.now(timezone.utc).isoformat()
 
             if job_id in self._cancelled_jobs:
@@ -299,6 +332,11 @@ class TrainerRunner:
                     ("failed", f"Trainer exited with code {ret}", finished, job_id),
                 )
         except Exception as exc:
+            with log_path.open("a", encoding="utf-8") as log_f:
+                log_f.write(f"[RUNNER ERROR]\n{traceback.format_exc()}\n")
+            proc = self._active_procs.get(job_id)
+            if proc and proc.returncode is None:
+                terminate_process_tree(proc)
             finished = datetime.now(timezone.utc).isoformat()
             self.db.execute(
                 """

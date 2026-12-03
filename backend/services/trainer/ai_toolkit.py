@@ -55,6 +55,7 @@ class AiToolkitTrainer(BaseTrainer):
                                 "folder_path": str(spec.dataset_dir),
                                 "caption_ext": "txt",
                                 "resolution": [spec.resolution],
+                                "cache_latents_to_disk": True,
                             }
                         ],
                         "train": {
@@ -63,6 +64,7 @@ class AiToolkitTrainer(BaseTrainer):
                             "gradient_accumulation_steps": spec.preset.get("gradient_accumulation_steps", 2),
                             "train_unet": True,
                             "train_text_encoder": False,
+                            "cache_text_embeddings": True,
                             "gradient_checkpointing": True,
                             "noise_scheduler": "flowmatch" if is_flux else "ddpm",
                             "optimizer": spec.preset.get("optimizer", "adamw8bit"),
