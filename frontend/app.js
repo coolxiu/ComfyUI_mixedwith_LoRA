@@ -411,7 +411,7 @@ async function refreshTrainingJobs() {
         </div>
       </div>
       <div class="progress-track"><div class="progress-fill" style="width:${j.progress}%"></div></div>
-      ${j.error_message ? `<div class="item-meta" style="color:#fda4af;">${j.error_message}</div>` : ""}
+      ${j.error_message ? `<div class="item-meta" style="color:#dc2626;">${j.error_message}</div>` : ""}
     `;
     div.querySelector("[data-log]").addEventListener("click", () => streamLogs(j.id));
     const gotoBtn = div.querySelector("[data-goto-lora]");
@@ -578,7 +578,7 @@ async function refreshGenerations() {
     wrap.innerHTML = `
       <div style="font-weight:600;font-size:13px;line-height:1.5;">${j.prompt}</div>
       <div class="item-meta">模板：${j.template_name} · 状态：<span class="tag ${statusBadgeClass(j.status)}">${j.status}</span></div>
-      ${j.error_message ? `<div class="item-meta" style="color:#fda4af;">${j.error_message}</div>` : ""}
+      ${j.error_message ? `<div class="item-meta" style="color:#dc2626;">${j.error_message}</div>` : ""}
       <div class="sweep-grid">${imgsHtml}</div>
     `;
     wrap.querySelectorAll("[data-preview]").forEach((imgEl) => {
