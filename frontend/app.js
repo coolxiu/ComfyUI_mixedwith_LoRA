@@ -200,6 +200,7 @@ async function selectDataset(ds) {
   [
     "ds-image-input",
     "upload-images-btn",
+    "save-all-captions-btn",
     "apply-trigger-btn",
     "auto-caption-backend",
     "strip-identity-chk",
@@ -219,10 +220,11 @@ async function loadDatasetImages(dsId) {
   imgs.forEach((img) => {
     const card = document.createElement("div");
     card.className = "img-card";
+    card.dataset.filename = img.filename;
     card.innerHTML = `
       <img src="${img.image_url}" alt="${img.filename}" />
       <div class="item-meta" style="margin:0;">${img.filename}</div>
-      <textarea rows="2">${img.caption}</textarea>
+      <textarea rows="2" data-caption-for="${img.filename}">${img.caption}</textarea>
       <button class="btn secondary sm">保存打标</button>
     `;
     card.querySelector("img").addEventListener("click", () => openLightbox(img.image_url));
@@ -297,6 +299,29 @@ dropzone.addEventListener("drop", (e) => {
     return;
   }
   uploadDatasetFiles(e.dataTransfer.files);
+});
+
+document.getElementById("save-all-captions-btn").addEventListener("click", async () => {
+  if (!selectedDatasetId) return;
+  const textareas = document.querySelectorAll("#dataset-images textarea[data-caption-for]");
+  if (!textareas.length) {
+    showToast("当前数据集暂无图片");
+    return;
+  }
+  const captions = {};
+  textareas.forEach((ta) => {
+    captions[ta.dataset.captionFor] = ta.value;
+  });
+  try {
+    const res = await api(`/api/datasets/${selectedDatasetId}/captions`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ captions }),
+    });
+    showToast(`已一键保存全部 ${res.saved} 条打标`);
+  } catch (err) {
+    showToast(err.message);
+  }
 });
 
 document.getElementById("apply-trigger-btn").addEventListener("click", async () => {
@@ -410,7 +435,7 @@ async function refreshTrainingJobs() {
         <div style="display:flex;gap:6px;">
           <button class="btn secondary sm" data-log="${j.id}">查看日志</button>
           ${j.status === "completed" ? `<button class="btn ghost-accent sm" data-goto-lora="1">去资产库 →</button>` : ""}
-          ${j.status === "running" ? `<button class="btn danger sm" data-cancel="${j.id}">取消</button>` : ""}
+          ${j.status === "running" ? `<button class="btn danger sm" data-cancel="${j.id}">取消</button>` : `<button class="btn danger sm" data-del-job="${j.id}">删除</button>`}
         </div>
       </div>
       <div class="progress-track"><div class="progress-fill" style="width:${j.progress}%"></div></div>
@@ -426,6 +451,18 @@ async function refreshTrainingJobs() {
         showToast("已取消训练任务并释放 GPU 锁");
         refreshTrainingJobs();
         refreshStatus();
+      });
+    }
+    const delBtn = div.querySelector("[data-del-job]");
+    if (delBtn) {
+      delBtn.addEventListener("click", async () => {
+        try {
+          await api(`/api/training/jobs/${j.id}`, { method: "DELETE" });
+          showToast(`已删除历史训练记录「${j.name}」`);
+          refreshTrainingJobs();
+        } catch (err) {
+          showToast(err.message);
+        }
       });
     }
     list.appendChild(div);

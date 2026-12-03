@@ -72,3 +72,8 @@ def test_strip_identity_traits_and_auto_caption(tmp_path: Path):
     assert "dark eyes" not in cap.lower()
     assert "long black hair" not in cap.lower()
     assert "casual jacket" in cap.lower()
+
+    # Batch caption save
+    saved = svc.update_captions_batch(ds.id, {"me01.png": "zjh_person, smiling outdoors"})
+    assert saved["saved"] == 1
+    assert svc.list_images(ds.id)[0].caption == "zjh_person, smiling outdoors"

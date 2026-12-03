@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ComfyUI + LoRA Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261203-wb" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261204-v2" />
 </head>
 <body>
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -96,6 +96,7 @@
               <div class="card-sub">支持拖拽多图上传，自动生成 .txt 打标并剔除五官与体型词</div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="save-all-captions-btn" class="btn primary sm" disabled>一键保存全部打标</button>
               <button id="apply-trigger-btn" class="btn secondary sm" disabled>批量前置触发词</button>
               <button id="goto-train-btn" class="btn ghost-accent sm" disabled>去第 2 步开训 →</button>
             </div>
@@ -324,6 +325,6 @@
     <div class="lightbox-hint">点击任意空白处关闭预览</div>
   </div>
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261203-wb"></script>
+  <script src="/static/app.js?v=20261204-v2"></script>
 </body>
 </html>

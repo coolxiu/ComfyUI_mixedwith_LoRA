@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import signal
 import subprocess
 import uuid
@@ -333,3 +334,15 @@ class TrainerRunner:
         if task:
             await asyncio.wait_for(task, timeout=timeout)
         return self.get_job(job_id)
+
+    def delete_job(self, job_id: str) -> bool:
+        job = self.get_job(job_id)
+        if not job:
+            return False
+        if job.status == "running" or job_id in self._active_tasks:
+            raise RuntimeError("Cannot delete a running training job; cancel it first.")
+        run_dir = (self.runs_dir / job_id).resolve()
+        if run_dir.exists() and run_dir.is_dir():
+            shutil.rmtree(run_dir, ignore_errors=True)
+        self.db.execute("DELETE FROM training_jobs WHERE id = ?", (job_id,))
+        return True

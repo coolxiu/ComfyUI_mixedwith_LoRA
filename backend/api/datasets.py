@@ -5,6 +5,7 @@ from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 
 from backend.db.models import (
     AutoCaptionRequest,
+    BatchCaptionsUpdate,
     CaptionUpdate,
     DatasetCreate,
     DatasetImageOut,
@@ -75,6 +76,21 @@ def update_caption(
         raise HTTPException(status_code=404, detail="Dataset not found")
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Image not found")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.put("/{dataset_id}/captions")
+def update_captions_batch(
+    dataset_id: str,
+    payload: BatchCaptionsUpdate,
+    request: Request,
+) -> dict:
+    svc = request.app.state.dataset_service
+    try:
+        return svc.update_captions_batch(dataset_id, payload.captions)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Dataset not found")
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 

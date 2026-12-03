@@ -30,6 +30,10 @@ class CaptionUpdate(BaseModel):
     caption: str
 
 
+class BatchCaptionsUpdate(BaseModel):
+    captions: Dict[str, str]
+
+
 class TriggerWordApply(BaseModel):
     trigger_word: Optional[str] = None
 

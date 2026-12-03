@@ -92,6 +92,10 @@ async def test_cancel_training_releases_gpu_lock(tmp_path: Path):
     assert lock.get_status().status == "idle"
     assert runner.get_job(job.id).status == "cancelled"
 
+    # Deleting a finished/cancelled job removes DB record and run directory
+    assert runner.delete_job(job.id) is True
+    assert runner.get_job(job.id) is None
+
 
 def test_ai_toolkit_and_kohya_adapters(tmp_path: Path):
     spec = TrainSpec(

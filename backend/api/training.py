@@ -52,6 +52,17 @@ async def cancel_job(job_id: str, request: Request) -> dict:
     return {"cancelled": True}
 
 
+@router.delete("/jobs/{job_id}")
+def delete_job(job_id: str, request: Request) -> dict:
+    try:
+        ok = request.app.state.trainer_runner.delete_job(job_id)
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    if not ok:
+        raise HTTPException(status_code=404, detail="Training job not found")
+    return {"deleted": True}
+
+
 @router.get("/jobs/{job_id}/logs")
 async def stream_logs(job_id: str, request: Request) -> StreamingResponse:
     runner = request.app.state.trainer_runner

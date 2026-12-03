@@ -254,6 +254,21 @@ class DatasetService:
             caption=caption.strip(),
         )
 
+    def update_captions_batch(self, dataset_id: str, captions: Dict[str, str]) -> Dict[str, int]:
+        ds = self.get_dataset(dataset_id)
+        if not ds:
+            raise KeyError(f"Dataset not found: {dataset_id}")
+        ds_dir = Path(ds.dir_path)
+        saved = 0
+        for filename, cap in captions.items():
+            safe_name = sanitize_filename(filename)
+            img_path = ds_dir / safe_name
+            if not img_path.exists():
+                continue
+            img_path.with_suffix(".txt").write_text(cap.strip(), encoding="utf-8")
+            saved += 1
+        return {"saved": saved}
+
     def apply_trigger_word(self, dataset_id: str, trigger_word: Optional[str] = None) -> Dict[str, int]:
         ds = self.get_dataset(dataset_id)
         if not ds:
