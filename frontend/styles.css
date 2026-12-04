@@ -258,6 +258,8 @@ body {
 .label-hint { font-weight: 400; color: var(--muted); font-size: 11.5px; }
 
 input[type="text"], input[type="number"], select, textarea {
+  width: 100%;
+  min-width: 0;
   background: var(--surface-soft);
   color: var(--text);
   border: 1px solid var(--border);
@@ -280,9 +282,10 @@ input:focus, select:focus, textarea:focus {
 textarea { resize: vertical; line-height: 1.55; }
 
 .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.row-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.row-lora { display: grid; grid-template-columns: 1fr 112px; gap: 10px; align-items: end; }
-.row-lora.single-col { grid-template-columns: 1fr; }
+.row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.row-lora { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 10px; align-items: end; }
+.row-lora.single-col { grid-template-columns: minmax(0, 1fr); }
+.row-2 > *, .row-3 > *, .row-lora > * { min-width: 0; }
 .row-between { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 
 .sub-box {
