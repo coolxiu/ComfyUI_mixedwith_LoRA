@@ -541,16 +541,20 @@ async function refreshLoras() {
     card.className = "lora-card";
     card.innerHTML = `
       <div class="row-between">
-        <strong style="font-size:15px;">${l.name}</strong>
-        <span class="tag">${l.base_model_family.toUpperCase()}</span>
+        <strong style="font-size:15px;" data-lora-name></strong>
+        <span class="tag" data-lora-family></span>
       </div>
-      <div class="item-meta">文件：${l.filename}</div>
-      <div class="item-meta">触发词：${l.trigger_word || "未设置"}</div>
+      <div class="item-meta" data-lora-file></div>
+      <div class="item-meta" data-lora-trigger></div>
       <div style="display:flex;gap:8px;margin-top:8px;">
         <button class="btn primary sm" style="flex:1;" data-use="${l.id}">去第 4 步生图测试 →</button>
         <button class="btn danger sm" data-del="${l.id}">删除</button>
       </div>
     `;
+    card.querySelector("[data-lora-name]").textContent = l.name;
+    card.querySelector("[data-lora-family]").textContent = l.base_model_family.toUpperCase();
+    card.querySelector("[data-lora-file]").textContent = `文件：${l.filename}`;
+    card.querySelector("[data-lora-trigger]").textContent = `触发词：${l.trigger_word || "未设置"}`;
     card.querySelector("[data-use]").addEventListener("click", () => {
       document.getElementById("gen-lora").value = l.id;
       if (l.trigger_word) {
@@ -563,10 +567,19 @@ async function refreshLoras() {
       }
       switchTab("generate");
     });
-    card.querySelector("[data-del]").addEventListener("click", async () => {
-      await api(`/api/loras/${l.id}`, { method: "DELETE" });
-      showToast("已删除 LoRA");
-      refreshLoras();
+    const deleteButton = card.querySelector("[data-del]");
+    deleteButton.addEventListener("click", async () => {
+      if (!confirm(`删除「${l.name}」及其在 ComfyUI LoRA 目录中的文件？`)) return;
+      deleteButton.disabled = true;
+      try {
+        await api(`/api/loras/${l.id}`, { method: "DELETE" });
+        await refreshLoras();
+        showToast("已删除 LoRA");
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        deleteButton.disabled = false;
+      }
     });
     container.appendChild(card);
 
@@ -583,6 +596,25 @@ async function refreshLoras() {
   if (prev3 && lorasCache.some((l) => l.id === prev3)) genSel3.value = prev3;
   syncExtraLoraVisibility();
 }
+
+document.getElementById("lora-upload-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  button.textContent = "上传中…";
+  try {
+    const lora = await api("/api/loras/upload", { method: "POST", body: new FormData(form) });
+    form.reset();
+    await refreshLoras();
+    showToast(`已上传「${lora.name}」`);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "上传 LoRA";
+  }
+});
 
 document.getElementById("scan-loras-btn").addEventListener("click", async () => {
   const res = await api("/api/loras/scan", { method: "POST" });
@@ -601,17 +633,24 @@ async function refreshGenerations() {
   const jobs = await api("/api/generation/jobs");
   document.getElementById("badge-gens").textContent = jobs.length;
   const box = document.getElementById("generation-results");
+  const previousLatest = box.querySelector(".gen-job-card")?.dataset.jobId;
+  const expandedId = previousLatest === jobs[0]?.id
+    ? box.querySelector(".gen-job-card[open]")?.dataset.jobId
+    : jobs[0]?.id;
   box.innerHTML = jobs.length
     ? ""
     : '<div class="empty-state"><strong>暂无生成记录</strong>在左侧选好模式、LoRA 并填写提示词（或点快捷示例），点击运行即可看图</div>';
   jobs.forEach((j) => {
-    const wrap = document.createElement("div");
+    const wrap = document.createElement("details");
     wrap.className = "gen-job-card";
+    wrap.dataset.jobId = j.id;
+    wrap.setAttribute("name", "generation-history");
+    wrap.open = j.id === expandedId;
     const imgsHtml = j.output_images
       .map(
         (img) => `
         <div class="sweep-card">
-          <img src="${img.url}" alt="${img.filename}" data-preview="${img.url}" />
+          <img src="${img.url}" alt="${img.filename}" data-preview="${img.url}" loading="lazy" />
           <div class="caption">
             <span>Strength <strong>${img.lora_strength}</strong> · Seed ${img.seed}</span>
             <a href="${img.url}" download="${img.filename}">下载</a>
@@ -620,14 +659,42 @@ async function refreshGenerations() {
       )
       .join("");
     wrap.innerHTML = `
-      <div style="font-weight:600;font-size:13px;line-height:1.5;">${j.prompt}</div>
-      <div class="item-meta">模板：${j.template_name} · 状态：<span class="tag ${statusBadgeClass(j.status)}">${j.status}</span></div>
+      <summary class="gen-job-summary">
+        <span class="gen-job-title" data-result-prompt></span>
+        <span class="item-meta" data-result-meta></span>
+      </summary>
+      <div class="gen-job-prompt" data-result-prompt></div>
+      <div class="row-between">
+        <div class="item-meta">模板：${j.template_name} · 状态：<span class="tag ${statusBadgeClass(j.status)}">${j.status}</span></div>
+        ${j.status === "running" ? "" : '<button type="button" class="btn danger sm" data-delete-result>删除这组结果</button>'}
+      </div>
       ${j.error_message ? `<div class="item-meta" style="color:#dc2626;">${j.error_message}</div>` : ""}
       <div class="sweep-grid">${imgsHtml}</div>
     `;
+    wrap.querySelectorAll("[data-result-prompt]").forEach((el) => { el.textContent = j.prompt; });
+    const createdAt = new Date(j.created_at);
+    const dateLabel = Number.isNaN(createdAt.getTime()) ? "" : createdAt.toLocaleString();
+    wrap.querySelector("[data-result-meta]").textContent =
+      [dateLabel, `${j.output_images.length} 张`, j.status].filter(Boolean).join(" · ");
     wrap.querySelectorAll("[data-preview]").forEach((imgEl) => {
       imgEl.addEventListener("click", () => openLightbox(imgEl.dataset.preview));
     });
+    const deleteResult = wrap.querySelector("[data-delete-result]");
+    if (deleteResult) {
+      deleteResult.addEventListener("click", async () => {
+        if (!confirm("从对比结果中删除这组记录？已生成的图片文件会保留。")) return;
+        deleteResult.disabled = true;
+        try {
+          await api(`/api/generation/jobs/${encodeURIComponent(j.id)}`, { method: "DELETE" });
+          await refreshGenerations();
+          showToast("已删除这组结果");
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          deleteResult.disabled = false;
+        }
+      });
+    }
     box.appendChild(wrap);
   });
 }
@@ -678,8 +745,31 @@ document.getElementById("generate-form").addEventListener("submit", async (e) =>
   }
   submitBtn.disabled = true;
   submitBtn.textContent = "5080 正在生成中...";
+  const progress = document.getElementById("gen-progress");
+  const bar = document.getElementById("gen-progress-bar");
+  const progressText = document.getElementById("gen-progress-text");
+  const total = sweep?.length || 1;
+  let waiting = true;
+  progress.hidden = false;
+  bar.hidden = false;
+  bar.removeAttribute("value");
+  progressText.textContent = "正在提交工作流…";
+  const poll = setInterval(async () => {
+    try {
+      const { active } = await api("/api/generation/progress");
+      if (!waiting || !active) return;
+      bar.max = active.total;
+      if (active.completed > 0 || active.total > 1) {
+        bar.value = active.completed;
+      }
+      const current = Math.min(active.completed + 1, active.total);
+      progressText.textContent = `已完成 ${active.completed}/${active.total} 组 · 已生成 ${active.images} 张 · ${active.completed < active.total ? `正在执行第 ${current} 组` : "正在整理结果"}`;
+    } catch (_) {
+      // The generation request reports the final success or failure.
+    }
+  }, 1500);
   try {
-    await api("/api/generation/jobs", {
+    const result = await api("/api/generation/jobs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -701,12 +791,21 @@ document.getElementById("generate-form").addEventListener("submit", async (e) =>
         steps: parseInt(document.getElementById("gen-steps").value, 10),
       }),
     });
+    waiting = false;
+    bar.max = total;
+    bar.value = total;
+    progressText.textContent = `生成完成，共 ${result.output_images.length} 张`;
     showToast("生图完成！");
     refreshGenerations();
     refreshStatus();
   } catch (err) {
+    waiting = false;
+    bar.hidden = true;
+    progressText.textContent = `生成失败：${err.message}`;
     showToast(err.message);
   } finally {
+    waiting = false;
+    clearInterval(poll);
     submitBtn.disabled = false;
     submitBtn.textContent = "运行 ComfyUI 工作流";
   }

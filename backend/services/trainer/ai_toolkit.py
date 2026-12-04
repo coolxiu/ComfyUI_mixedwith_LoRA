@@ -65,6 +65,9 @@ class AiToolkitTrainer(BaseTrainer):
                             "gradient_accumulation_steps": spec.preset.get("gradient_accumulation_steps", 2),
                             "train_unet": True,
                             "train_text_encoder": False,
+                            # Studio provides no preview prompts. Skip the toolkit's
+                            # default sampling pass and its inference device switches.
+                            "disable_sampling": True,
                             "cache_text_embeddings": True,
                             "gradient_checkpointing": True,
                             "noise_scheduler": "flowmatch" if is_flux else "ddpm",

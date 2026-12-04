@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ComfyUI + LoRA Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261204-fast5080" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261204-history-fold" />
 </head>
 <body>
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -193,6 +193,12 @@
           </div>
           <button id="scan-loras-btn" class="btn primary sm">扫描 ComfyUI LoRA 目录</button>
         </div>
+        <form id="lora-upload-form" style="display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-bottom:16px;">
+          <label>权重文件 <input type="file" name="file" accept=".safetensors" required /></label>
+          <label>基座类型 <select name="base_model_family"><option value="flux">FLUX</option><option value="sdxl">SDXL</option></select></label>
+          <label>触发词（可选） <input name="trigger_word" type="text" /></label>
+          <button class="btn primary sm" type="submit">上传 LoRA</button>
+        </form>
         <div id="lora-list" class="lora-grid"></div>
       </div>
     </section>
@@ -253,7 +259,7 @@
                 <span class="label-hint">自动推送到 ComfyUI</span>
               </div>
               <div class="row-2">
-                <label>Denoise 重绘幅度 <input type="number" id="gen-denoise" value="0.80" step="0.02" min="0.05" max="1" /></label>
+                <label>Denoise 重绘幅度 <input type="number" id="gen-denoise" value="0.80" step="0.01" min="0.05" max="1" /></label>
                 <label>OpenPose 强度 <input type="number" id="gen-cn-strength" value="0.75" step="0.05" min="0" max="2" /></label>
               </div>
               <div class="upload-bar">
@@ -300,6 +306,10 @@
             </details>
 
             <button type="submit" id="gen-submit-btn" class="btn primary lg">运行 ComfyUI 工作流</button>
+            <div id="gen-progress" hidden>
+              <progress id="gen-progress-bar" aria-label="生图进度" style="width:100%"></progress>
+              <div id="gen-progress-text" class="item-meta" role="status"></div>
+            </div>
           </form>
 
           <details class="collapsible">
@@ -334,6 +344,6 @@
     <div class="lightbox-hint">点击任意空白处关闭预览</div>
   </div>
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261204-fast5080"></script>
+  <script src="/static/app.js?v=20261204-history-fold"></script>
 </body>
 </html>

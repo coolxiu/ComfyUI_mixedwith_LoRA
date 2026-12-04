@@ -121,6 +121,8 @@ def test_ai_toolkit_and_kohya_adapters(tmp_path: Path):
     process = parsed["config"]["process"][0]
     assert process["datasets"][0]["cache_latents_to_disk"] is True
     assert process["train"]["cache_text_embeddings"] is True
+    assert process["train"]["disable_sampling"] is True
+    assert process["save"]["save_every"] == 250
     assert process["datasets"][0]["resolution"] == [spec.resolution]
     assert process["network"]["linear"] == spec.lora_rank
     assert process["train"]["lr"] == spec.learning_rate

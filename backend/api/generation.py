@@ -40,6 +40,22 @@ def list_generation_jobs(request: Request) -> List[GenerationJobOut]:
     return request.app.state.comfy_client.list_jobs()
 
 
+@router.get("/progress")
+def generation_progress(request: Request) -> dict:
+    return {"active": request.app.state.comfy_client.generation_progress}
+
+
+@router.delete("/jobs/{job_id}")
+def delete_generation_job(job_id: str, request: Request) -> dict:
+    try:
+        request.app.state.comfy_client.delete_job(job_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="生成记录不存在。") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"deleted": True}
+
+
 @router.post("/jobs", response_model=GenerationJobOut)
 async def create_generation_job(payload: GenerationCreate, request: Request) -> GenerationJobOut:
     client = request.app.state.comfy_client

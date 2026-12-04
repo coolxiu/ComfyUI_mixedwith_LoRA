@@ -78,6 +78,7 @@ class ComfyUIClient:
         self.db = db
         self.gpu_lock = gpu_lock
         self.lora_sync = lora_sync
+        self.generation_progress: Optional[Dict[str, Any]] = None
         self.workflows_dir = Path(workflows_dir or cfg.resolve_path(cfg.storage.workflows_dir))
         self.workflows_dir.mkdir(parents=True, exist_ok=True)
         base_data = Path(data_dir or cfg.resolve_path(cfg.storage.data_dir))
@@ -349,6 +350,14 @@ class ComfyUIClient:
         rows = self.db.fetchall("SELECT * FROM generation_jobs ORDER BY created_at DESC LIMIT 50")
         return [self._row_to_out(r) for r in rows]
 
+    def delete_job(self, job_id: str) -> None:
+        row = self.db.fetchone("SELECT status FROM generation_jobs WHERE id = ?", (job_id,))
+        if row is None:
+            raise KeyError(job_id)
+        if row["status"] == "running":
+            raise ValueError("生成中，完成后才能删除。")
+        self.db.execute("DELETE FROM generation_jobs WHERE id = ?", (job_id,))
+
     def _resolve_lora_name(self, lora_id: Optional[str], fallback_name: Optional[str] = None) -> str:
         if lora_id:
             lora = self.lora_sync.get_lora(lora_id)
@@ -426,6 +435,7 @@ class ComfyUIClient:
 
         try:
             images_out: List[Dict[str, Any]] = []
+            self.generation_progress = {"job_id": job_id, "completed": 0, "total": len(strengths), "images": 0}
             last_prompt_id = ""
             extra_mock_lines: List[str] = []
             if lora_2_filename:
@@ -472,6 +482,10 @@ class ComfyUIClient:
                             }
                         )
 
+                self.generation_progress = {
+                    "job_id": job_id, "completed": idx + 1, "total": len(strengths), "images": len(images_out)
+                }
+
             self.db.execute(
                 """
                 UPDATE generation_jobs
@@ -487,6 +501,7 @@ class ComfyUIClient:
             )
             raise
         finally:
+            self.generation_progress = None
             await self.gpu_lock.release(job_id)
 
         row = self.db.fetchone("SELECT * FROM generation_jobs WHERE id = ?", (job_id,))

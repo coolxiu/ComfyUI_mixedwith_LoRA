@@ -523,6 +523,10 @@ textarea { resize: vertical; line-height: 1.55; }
 
 /* Generation Gallery */
 .gen-results { display: flex; flex-direction: column; gap: 20px; }
+.gen-job-summary { cursor: pointer; line-height: 1.5; }
+.gen-job-title { display: inline-block; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font-weight: 600; }
+.gen-job-summary .item-meta { margin-left: 8px; }
+.gen-job-prompt { margin-top: 10px; overflow-wrap: anywhere; font-size: 13px; }
 .gen-job-card {
   background: var(--surface-soft);
   border: 1px solid var(--border);
