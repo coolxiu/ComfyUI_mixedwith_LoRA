@@ -69,7 +69,7 @@
     "class_type": "LoraLoaderModelOnly",
     "inputs": {
       "lora_name": "{{LORA_NAME}}",
-      "strength_model": 0.45,
+      "strength_model": 0.72,
       "model": ["1", 0]
     }
   },
@@ -130,11 +130,11 @@
     "class_type": "KSampler",
     "inputs": {
       "seed": "{{SEED}}",
-      "steps": 14,
+      "steps": 12,
       "cfg": 1.0,
       "sampler_name": "dpmpp_2m",
       "scheduler": "beta",
-      "denoise": 0.28,
+      "denoise": 0.18,
       "model": ["12", 0],
       "positive": ["14", 0],
       "negative": ["15", 0],

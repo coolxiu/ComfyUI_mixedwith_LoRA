@@ -229,7 +229,7 @@ def test_flux_photoreal_studio_two_pass_workflow_renders(tmp_path: Path):
         },
     )
     assert locked["4"]["inputs"]["strength_model"] == 1.0
-    assert locked["10"]["inputs"]["strength_model"] == 0.45
+    assert locked["10"]["inputs"]["strength_model"] == 0.72
     assert locked["11"]["inputs"]["lora_name"] == "flux-RealismLora.safetensors"
     assert locked["11"]["inputs"]["strength_model"] == 0.8
-    assert locked["18"]["inputs"]["denoise"] == 0.28
+    assert locked["18"]["inputs"]["denoise"] == 0.18
