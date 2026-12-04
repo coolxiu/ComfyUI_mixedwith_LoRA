@@ -43,6 +43,19 @@
       "clip": ["2", 0]
     }
   },
+  "14": {
+    "class_type": "FluxGuidance",
+    "inputs": {
+      "guidance": 2.5,
+      "conditioning": ["5", 0]
+    }
+  },
+  "15": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": ["5", 0]
+    }
+  },
   "6": {
     "class_type": "LoadImage",
     "inputs": {
@@ -53,7 +66,7 @@
     "class_type": "ImageScaleToTotalPixels",
     "inputs": {
       "upscale_method": "lanczos",
-      "megapixels": 1.0,
+      "megapixels": 1.2,
       "image": ["6", 0]
     }
   },
@@ -74,8 +87,8 @@
       "scheduler": "simple",
       "denoise": "{{DENOISE}}",
       "model": ["13", 0],
-      "positive": ["5", 0],
-      "negative": ["5", 0],
+      "positive": ["14", 0],
+      "negative": ["15", 0],
       "latent_image": ["11", 0]
     }
   },
