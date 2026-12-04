@@ -215,3 +215,21 @@ def test_flux_photoreal_studio_two_pass_workflow_renders(tmp_path: Path):
     assert rendered["13"]["class_type"] == "ImageScaleBy"
     assert rendered["16"]["inputs"]["guidance"] == 2.3
     assert rendered["17"]["inputs"]["denoise"] == 0.20
+
+    locked = client.render_workflow(
+        "flux_lockface_real_texture.json",
+        {
+            "PROMPT": "little_C, candid cafe portrait",
+            "LORA_NAME": "little_C.safetensors",
+            "LORA_STRENGTH": 1.0,
+            "LORA_2_NAME": "flux-RealismLora.safetensors",
+            "LORA_2_STRENGTH": 0.8,
+            "SEED": 42,
+            "STEPS": 22,
+        },
+    )
+    assert locked["4"]["inputs"]["strength_model"] == 1.0
+    assert locked["10"]["inputs"]["strength_model"] == 0.45
+    assert locked["11"]["inputs"]["lora_name"] == "flux-RealismLora.safetensors"
+    assert locked["11"]["inputs"]["strength_model"] == 0.8
+    assert locked["18"]["inputs"]["denoise"] == 0.28
