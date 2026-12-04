@@ -54,7 +54,7 @@ class TrainingJobCreate(BaseModel):
     steps: int = Field(default=800, ge=10, le=50000)
     learning_rate: float = Field(default=1e-4, gt=0.0, lt=1.0)
     lora_rank: int = Field(default=16, ge=4, le=128)
-    resolution: int = Field(default=1024, ge=512, le=2048)
+    resolution: Optional[int] = Field(default=None, ge=512, le=2048)
 
 
 class TrainingJobOut(BaseModel):

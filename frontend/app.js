@@ -388,6 +388,7 @@ async function loadPresets() {
       if (found.steps) document.getElementById("tr-steps").value = found.steps;
       if (found.learning_rate) document.getElementById("tr-lr").value = found.learning_rate;
       if (found.lora_rank) document.getElementById("tr-rank").value = found.lora_rank;
+      if (found.resolution) document.getElementById("tr-resolution").value = String(found.resolution);
     }
   });
 }
@@ -402,7 +403,8 @@ document.getElementById("fill-5080-best-btn").addEventListener("click", () => {
   document.getElementById("tr-steps").value = 1000;
   document.getElementById("tr-lr").value = 0.0002;
   document.getElementById("tr-rank").value = 32;
-  showToast("已套用本地 FLUX 基座与 5080 人物高还原参数（1000 步 / LR 0.0002 / Rank 32）");
+  document.getElementById("tr-resolution").value = "768";
+  showToast("已套用 5080 16GB 极速高还原参数（768 / 1000 步 / LR 0.0002 / Rank 32）");
 });
 
 function statusBadgeClass(status) {
@@ -503,6 +505,7 @@ document.getElementById("start-train-form").addEventListener("submit", async (e)
         steps: parseInt(document.getElementById("tr-steps").value, 10),
         learning_rate: parseFloat(document.getElementById("tr-lr").value),
         lora_rank: parseInt(document.getElementById("tr-rank").value, 10),
+        resolution: parseInt(document.getElementById("tr-resolution").value, 10),
       }),
     });
     showToast(`训练任务「${job.name}」已启动`);

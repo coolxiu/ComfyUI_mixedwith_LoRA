@@ -169,6 +169,7 @@ class TrainerRunner:
         output_dir.mkdir(parents=True, exist_ok=True)
         log_path = run_dir / "train.log"
 
+        effective_resolution = int(payload.resolution or preset.get("resolution", 1024))
         spec = TrainSpec(
             job_id=job_id,
             job_name=payload.name,
@@ -180,7 +181,7 @@ class TrainerRunner:
             steps=payload.steps,
             learning_rate=payload.learning_rate,
             lora_rank=payload.lora_rank,
-            resolution=payload.resolution,
+            resolution=effective_resolution,
             preset=preset,
         )
 
@@ -198,7 +199,7 @@ class TrainerRunner:
                 "steps": payload.steps,
                 "learning_rate": payload.learning_rate,
                 "lora_rank": payload.lora_rank,
-                "resolution": payload.resolution,
+                "resolution": effective_resolution,
             }
         )
         self.db.execute(
