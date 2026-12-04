@@ -216,8 +216,9 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 
-.grid-2 { display: grid; grid-template-columns: 440px 1fr; gap: 20px; align-items: start; }
-@media (max-width: 1020px) { .grid-2 { grid-template-columns: 1fr; } }
+.grid-2 { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.grid-2 > * { min-width: 0; }
+@media (max-width: 1020px) { .grid-2 { grid-template-columns: minmax(0, 1fr); } }
 
 /* Clean Elevated Tech Cards */
 .card {
@@ -523,9 +524,11 @@ textarea { resize: vertical; line-height: 1.55; }
 
 /* Generation Gallery */
 .gen-results { display: flex; flex-direction: column; gap: 20px; }
-.gen-job-summary { cursor: pointer; line-height: 1.5; }
-.gen-job-title { display: inline-block; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font-weight: 600; }
-.gen-job-summary .item-meta { margin-left: 8px; }
+.gen-result { position: relative; min-width: 0; }
+.gen-result-delete { position: absolute; top: 12px; right: 16px; }
+.gen-job-summary { cursor: pointer; line-height: 1.5; padding-right: 70px; }
+.gen-job-title { display: inline-block; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; font-weight: 600; }
+.gen-job-summary .item-meta { display: block; overflow-wrap: anywhere; }
 .gen-job-prompt { margin-top: 10px; overflow-wrap: anywhere; font-size: 13px; }
 .gen-job-card {
   background: var(--surface-soft);
@@ -533,8 +536,9 @@ textarea { resize: vertical; line-height: 1.55; }
   border-radius: 14px;
   padding: 16px;
 }
-.sweep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; margin-top: 12px; }
+.sweep-grid { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
 .sweep-card {
+  width: min(100%, 200px);
   background: #ffffff;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -543,7 +547,7 @@ textarea { resize: vertical; line-height: 1.55; }
   transition: all 0.2s ease;
 }
 .sweep-card:hover { transform: translateY(-3px); border-color: var(--blue); box-shadow: 0 12px 24px rgba(37, 99, 235, 0.14); }
-.sweep-card img { width: 100%; display: block; cursor: zoom-in; }
+.sweep-card img { width: 100%; height: 180px; object-fit: contain; background: var(--surface-soft); display: block; cursor: zoom-in; }
 .sweep-card .caption {
   padding: 10px 12px;
   font-size: 12px;

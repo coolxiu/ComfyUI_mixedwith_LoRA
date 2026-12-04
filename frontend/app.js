@@ -646,6 +646,8 @@ async function refreshGenerations() {
     ? ""
     : '<div class="empty-state"><strong>暂无生成记录</strong>在左侧选好模式、LoRA 并填写提示词（或点快捷示例），点击运行即可看图</div>';
   jobs.forEach((j) => {
+    const result = document.createElement("article");
+    result.className = "gen-result";
     const wrap = document.createElement("details");
     wrap.className = "gen-job-card";
     wrap.dataset.jobId = j.id;
@@ -671,7 +673,6 @@ async function refreshGenerations() {
       <div class="gen-job-prompt" data-result-prompt></div>
       <div class="row-between">
         <div class="item-meta">模板：${j.template_name} · 状态：<span class="tag ${statusBadgeClass(j.status)}">${j.status}</span></div>
-        ${j.status === "running" ? "" : '<button type="button" class="btn danger sm" data-delete-result>删除这组结果</button>'}
       </div>
       ${j.error_message ? `<div class="item-meta" style="color:#dc2626;">${j.error_message}</div>` : ""}
       <div class="sweep-grid">${imgsHtml}</div>
@@ -684,8 +685,14 @@ async function refreshGenerations() {
     wrap.querySelectorAll("[data-preview]").forEach((imgEl) => {
       imgEl.addEventListener("click", () => openLightbox(imgEl.dataset.preview));
     });
-    const deleteResult = wrap.querySelector("[data-delete-result]");
-    if (deleteResult) {
+    result.appendChild(wrap);
+    if (j.status !== "running") {
+      const deleteResult = document.createElement("button");
+      deleteResult.type = "button";
+      deleteResult.className = "btn danger sm gen-result-delete";
+      deleteResult.textContent = "删除";
+      deleteResult.setAttribute("aria-label", "删除这组对比结果");
+      result.appendChild(deleteResult);
       deleteResult.addEventListener("click", async () => {
         if (!confirm("从对比结果中删除这组记录？已生成的图片文件会保留。")) return;
         deleteResult.disabled = true;
@@ -700,7 +707,7 @@ async function refreshGenerations() {
         }
       });
     }
-    box.appendChild(wrap);
+    box.appendChild(result);
   });
 }
 
