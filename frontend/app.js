@@ -10,6 +10,7 @@ let uploadedPoseImage = null;
 const LOCAL_FLUX_BASE_MODEL = "D:/AI/models/FLUX.1-dev";
 
 const PROMPT_PRESETS = {
+  photoreal: "raw candid portrait photograph of a young East Asian woman with natural unretouched skin, visible fine skin pores and subtle peach fuzz, individual wispy dark hair strands catching soft afternoon window light, wearing a textured knit cardigan, relaxed natural expression looking at the camera, shot on Sony A7R V with 85mm f/1.8 lens, shallow depth of field, authentic optical micro-contrast, subtle natural film grain, no airbrushing",
   cafe: "a candid portrait photo of a young East Asian woman with long straight dark hair, sitting by a sunlit cafe window, wearing a soft cream knit sweater and a delicate gold necklace, gentle natural smile, looking at the camera, realistic skin texture with subtle pores, natural window lighting, shot on 35mm lens, shallow depth of field",
   seaside: "a young East Asian woman with long straight dark hair blowing slightly in the sea breeze, wearing a casual white linen shirt, standing near the ocean at golden hour, warm sunlight on her face, relaxed natural expression, realistic skin texture, crisp candid photography, shot on 50mm f/1.8",
   street: "a young East Asian woman with long straight black hair, wearing a minimalist black jacket over a white tee, standing on a quiet city street at dusk with soft warm bokeh streetlights behind her, calm gaze toward the camera, natural skin tone, subtle film grain, editorial candid portrait",
@@ -85,7 +86,11 @@ function renderTemplateOptionsForMode() {
     opt.textContent = `${t.name} (${t.placeholders.length} 个占位符)`;
     sel.appendChild(opt);
   });
-  if (list.some((t) => t.name === prev)) sel.value = prev;
+  if (list.some((t) => t.name === prev)) {
+    sel.value = prev;
+  } else if (currentGenMode === "txt2img" && list.some((t) => t.name === "flux_photoreal_studio.json")) {
+    sel.value = "flux_photoreal_studio.json";
+  }
   syncTemplateSections();
 }
 
@@ -94,8 +99,8 @@ function syncTemplateSections() {
   document.getElementById("img2img-section").classList.toggle("hidden", !isImgMode);
   document.getElementById("extra-loras-wrap").classList.toggle("hidden", !isImgMode);
   document.getElementById("lora-mode-hint").textContent = isImgMode
-    ? "支持多 LoRA 串联精修"
-    : "单 LoRA 快速出图";
+    ? "支持 3 路 LoRA 串联精修"
+    : "主人物 LoRA + 可选质感 LoRA 2";
   syncExtraLoraVisibility();
 }
 
@@ -775,7 +780,7 @@ document.getElementById("generate-form").addEventListener("submit", async (e) =>
       body: JSON.stringify({
         template_name: document.getElementById("gen-template").value,
         lora_id: document.getElementById("gen-lora").value || null,
-        lora_2_id: currentGenMode === "img2img" ? (document.getElementById("gen-lora-2").value || null) : null,
+        lora_2_id: document.getElementById("gen-lora-2").value || null,
         lora_2_strength: parseFloat(document.getElementById("gen-lora-2-strength").value),
         lora_3_id: currentGenMode === "img2img" ? (document.getElementById("gen-lora-3").value || null) : null,
         lora_3_strength: parseFloat(document.getElementById("gen-lora-3-strength").value),

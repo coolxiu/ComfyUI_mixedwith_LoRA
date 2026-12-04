@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ComfyUI + LoRA Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261204-history-fold" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261204-photoreal" />
 </head>
 <body>
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -231,16 +231,16 @@
                 <select id="gen-lora"></select>
               </label>
 
-              <div id="extra-loras-wrap" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
-                <div id="lora-2-row" class="row-lora single-col">
-                  <label>LoRA 2（可选，如写实皮肤）
-                    <select id="gen-lora-2"></select>
-                  </label>
-                  <label id="lora-2-strength-wrap" class="hidden">LoRA 2 权重
-                    <input type="number" id="gen-lora-2-strength" value="0.4" step="0.05" min="0" max="2" />
-                  </label>
-                </div>
+              <div id="lora-2-row" class="row-lora single-col">
+                <label>LoRA 2（可选，如写实皮肤 / 真实摄影质感 LoRA）
+                  <select id="gen-lora-2"></select>
+                </label>
+                <label id="lora-2-strength-wrap" class="hidden">LoRA 2 权重
+                  <input type="number" id="gen-lora-2-strength" value="0.35" step="0.05" min="0" max="2" />
+                </label>
+              </div>
 
+              <div id="extra-loras-wrap" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
                 <div id="lora-3-row" class="row-lora single-col">
                   <label>LoRA 3（可选，如解剖学细节）
                     <select id="gen-lora-3"></select>
@@ -283,6 +283,7 @@
             <label>正向提示词 (Prompt)
               <textarea id="gen-prompt" rows="4" placeholder="输入自然语言英文描述，记得带上触发词..." required></textarea>
               <div class="chip-row">
+                <button type="button" class="chip" data-prompt-preset="photoreal">📸 极致写实人像 (去塑料感)</button>
                 <button type="button" class="chip" data-prompt-preset="cafe">☕ 咖啡馆自然抓拍</button>
                 <button type="button" class="chip" data-prompt-preset="seaside">🌊 海边黄金时刻</button>
                 <button type="button" class="chip" data-prompt-preset="street">🌆 都市傍晚街拍</button>
@@ -344,6 +345,6 @@
     <div class="lightbox-hint">点击任意空白处关闭预览</div>
   </div>
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261204-history-fold"></script>
+  <script src="/static/app.js?v=20261204-photoreal"></script>
 </body>
 </html>

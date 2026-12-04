@@ -101,13 +101,30 @@
       "seed": "{{SEED}}",
       "steps": "{{STEPS}}",
       "cfg": 1.0,
-      "sampler_name": "euler",
-      "scheduler": "simple",
+      "sampler_name": "dpmpp_2m",
+      "scheduler": "beta",
       "denoise": "{{DENOISE}}",
-      "model": ["6", 0],
-      "positive": ["13", 0],
+      "model": ["19", 0],
+      "positive": ["20", 0],
       "negative": ["13", 1],
       "latent_image": ["8", 0]
+    }
+  },
+  "19": {
+    "class_type": "ModelSamplingFlux",
+    "inputs": {
+      "max_shift": 1.15,
+      "base_shift": 0.5,
+      "width": 1024,
+      "height": 1024,
+      "model": ["6", 0]
+    }
+  },
+  "20": {
+    "class_type": "FluxGuidance",
+    "inputs": {
+      "guidance": 2.2,
+      "conditioning": ["13", 0]
     }
   },
   "15": {

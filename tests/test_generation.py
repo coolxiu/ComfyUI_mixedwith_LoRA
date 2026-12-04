@@ -187,3 +187,31 @@ async def test_flux_portrait_refine_multi_lora_and_reference_image(tmp_path: Pat
     assert job.status == "completed"
     assert len(job.output_images) == 2
     assert lock.get_status().status == "idle"
+
+
+def test_flux_photoreal_studio_two_pass_workflow_renders(tmp_path: Path):
+    cfg = AppConfig()
+    db = Database(tmp_path / "studio.db")
+    lock = SingleGPULock()
+    lora_sync = LoRASyncService(db, tmp_path / "comfy_loras")
+    client = ComfyUIClient(cfg, db, lock, lora_sync, workflows_dir=Path("workflows").resolve(), data_dir=tmp_path / "data")
+
+    rendered = client.render_workflow(
+        "flux_photoreal_studio.json",
+        {
+            "PROMPT": "little_C, raw candid portrait",
+            "LORA_NAME": "little_C.safetensors",
+            "LORA_STRENGTH": 0.85,
+            "LORA_2_NAME": "little_C.safetensors",
+            "LORA_2_STRENGTH": 0.0,
+            "SEED": 42,
+            "STEPS": 26,
+        },
+    )
+    assert rendered["9"]["class_type"] == "ModelSamplingFlux"
+    assert rendered["10"]["inputs"]["guidance"] == 2.2
+    assert rendered["11"]["inputs"]["sampler_name"] == "dpmpp_2m"
+    assert rendered["11"]["inputs"]["scheduler"] == "beta"
+    assert rendered["13"]["class_type"] == "ImageScaleBy"
+    assert rendered["16"]["inputs"]["guidance"] == 1.9
+    assert rendered["17"]["inputs"]["denoise"] == 0.30
