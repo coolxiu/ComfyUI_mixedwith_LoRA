@@ -10,7 +10,7 @@ let uploadedPoseImage = null;
 const LOCAL_FLUX_BASE_MODEL = "D:/AI/models/FLUX.1-dev";
 
 const PROMPT_PRESETS = {
-  photoreal: "raw candid portrait photograph of a young East Asian woman with natural unretouched skin, visible fine skin pores and subtle peach fuzz, individual wispy dark hair strands catching soft afternoon window light, wearing a textured knit cardigan, relaxed natural expression looking at the camera, shot on Sony A7R V with 85mm f/1.8 lens, shallow depth of field, authentic optical micro-contrast, subtle natural film grain, no airbrushing",
+  photoreal: "a natural candid photo of a young East Asian woman wearing a soft knit sweater by a sunlit window, looking at the camera, realistic skin and natural hair, authentic everyday photography",
   cafe: "a candid portrait photo of a young East Asian woman with long straight dark hair, sitting by a sunlit cafe window, wearing a soft cream knit sweater and a delicate gold necklace, gentle natural smile, looking at the camera, realistic skin texture with subtle pores, natural window lighting, shot on 35mm lens, shallow depth of field",
   seaside: "a young East Asian woman with long straight dark hair blowing slightly in the sea breeze, wearing a casual white linen shirt, standing near the ocean at golden hour, warm sunlight on her face, relaxed natural expression, realistic skin texture, crisp candid photography, shot on 50mm f/1.8",
   street: "a young East Asian woman with long straight black hair, wearing a minimalist black jacket over a white tee, standing on a quiet city street at dusk with soft warm bokeh streetlights behind her, calm gaze toward the camera, natural skin tone, subtle film grain, editorial candid portrait",

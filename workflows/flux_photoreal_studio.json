@@ -124,7 +124,7 @@
   "16": {
     "class_type": "FluxGuidance",
     "inputs": {
-      "guidance": 1.9,
+      "guidance": 2.3,
       "conditioning": ["6", 0]
     }
   },
@@ -132,11 +132,11 @@
     "class_type": "KSampler",
     "inputs": {
       "seed": "{{SEED}}",
-      "steps": 14,
+      "steps": 10,
       "cfg": 1.0,
       "sampler_name": "dpmpp_2m",
       "scheduler": "beta",
-      "denoise": 0.30,
+      "denoise": 0.20,
       "model": ["15", 0],
       "positive": ["16", 0],
       "negative": ["7", 0],

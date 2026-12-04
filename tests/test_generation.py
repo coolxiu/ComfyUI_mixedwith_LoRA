@@ -213,5 +213,5 @@ def test_flux_photoreal_studio_two_pass_workflow_renders(tmp_path: Path):
     assert rendered["11"]["inputs"]["sampler_name"] == "dpmpp_2m"
     assert rendered["11"]["inputs"]["scheduler"] == "beta"
     assert rendered["13"]["class_type"] == "ImageScaleBy"
-    assert rendered["16"]["inputs"]["guidance"] == 1.9
-    assert rendered["17"]["inputs"]["denoise"] == 0.30
+    assert rendered["16"]["inputs"]["guidance"] == 2.3
+    assert rendered["17"]["inputs"]["denoise"] == 0.20
