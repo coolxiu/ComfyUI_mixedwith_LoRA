@@ -73,6 +73,7 @@
     "inputs": {
       "upscale_method": "lanczos",
       "megapixels": 1.2,
+      "resolution_steps": 1,
       "image": ["6", 0]
     }
   },
@@ -94,6 +95,7 @@
     "inputs": {
       "upscale_method": "bilinear",
       "megapixels": 1.2,
+      "resolution_steps": 1,
       "image": ["17", 0]
     }
   },
