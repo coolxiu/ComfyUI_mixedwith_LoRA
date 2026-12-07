@@ -299,3 +299,21 @@ async def test_flux_inpaint_lora_template_and_mask_validation(tmp_path):
     assert rendered["17"]["inputs"]["image"] == "inpaint_mask.png"
     assert rendered["20"]["class_type"] == "SetLatentNoiseMask"
     assert rendered["7"]["inputs"]["denoise"] == 0.9
+
+    kontext = client.render_workflow(
+        "flux_kontext_edit_lora.json",
+        {
+            "PROMPT": "remove the smartphone and lower her arm naturally, reveal little_C full face",
+            "LORA_NAME": "little_C.safetensors",
+            "LORA_STRENGTH": 0.9,
+            "LORA_2_NAME": "little_C.safetensors",
+            "LORA_2_STRENGTH": 0.0,
+            "INPUT_IMAGE": "mirror.jpg",
+            "SEED": 42,
+            "STEPS": 24,
+        },
+    )
+    assert kontext["1"]["inputs"]["unet_name"] == "flux1-dev-kontext_fp8_scaled.safetensors"
+    assert kontext["10"]["class_type"] == "FluxKontextImageScale"
+    assert kontext["12"]["class_type"] == "ReferenceLatent"
+    assert kontext["7"]["inputs"]["denoise"] == 1.0
