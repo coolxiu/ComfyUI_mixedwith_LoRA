@@ -405,7 +405,10 @@ class ComfyUIClient:
         up_h = max(64, int(round(ch * scale / 16.0)) * 16)
 
         up_img = crop_img.resize((up_w, up_h), Image.Resampling.LANCZOS)
-        up_mask = crop_mask.resize((up_w, up_h), Image.Resampling.BILINEAR)
+        # Keep the face interior 100% solid white (255) and only feather a thin outer rim on the 1024px crop
+        up_mask_raw = crop_mask.resize((up_w, up_h), Image.Resampling.BILINEAR)
+        up_mask_bin = up_mask_raw.point(lambda p: 255 if p > 32 else 0)
+        up_mask = up_mask_bin.filter(ImageFilter.GaussianBlur(radius=12))
 
         img_buf = io.BytesIO()
         up_img.save(img_buf, format="PNG")

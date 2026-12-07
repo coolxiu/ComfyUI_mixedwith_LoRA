@@ -124,8 +124,8 @@ function syncTemplateSections() {
   if (needsMask) {
     const denoiseEl = document.getElementById("gen-denoise");
     const stitchOn = Boolean(document.getElementById("gen-crop-stitch")?.checked);
-    if (stitchOn && parseFloat(denoiseEl.value) >= 0.75) {
-      denoiseEl.value = "0.58";
+    if (stitchOn && parseFloat(denoiseEl.value) < 0.75) {
+      denoiseEl.value = "0.85";
     }
   }
   syncExtraLoraVisibility();
@@ -830,7 +830,7 @@ document.getElementById("mask-clear-btn").addEventListener("click", () => {
   showToast("已清空蒙版");
 });
 
-function exportFeatheredMaskBlob() {
+function exportFeatheredMaskBlob(skipBlur = false) {
   return new Promise((resolve, reject) => {
     const w = maskNaturalW || maskCanvas.width || 1024;
     const h = maskNaturalH || maskCanvas.height || 1024;
@@ -849,8 +849,10 @@ function exportFeatheredMaskBlob() {
     const oCtx = out.getContext("2d");
     oCtx.fillStyle = "#000000";
     oCtx.fillRect(0, 0, w, h);
-    const featherPx = Math.max(8, Math.round(Math.min(w, h) * 0.014));
-    oCtx.filter = `blur(${featherPx}px)`;
+    if (!skipBlur) {
+      const featherPx = Math.max(6, Math.round(Math.min(w, h) * 0.01));
+      oCtx.filter = `blur(${featherPx}px)`;
+    }
     oCtx.drawImage(whiteMask, 0, 0);
     oCtx.filter = "none";
 
@@ -942,8 +944,9 @@ document.getElementById("generate-form").addEventListener("submit", async (e) =>
       if (!maskHasStrokes) {
         throw new Error("请先用画笔在原图上涂抹需要修改的区域（如手机 + 手 + 脸）");
       }
-      progressText.textContent = "正在上传羽化蒙版到 ComfyUI…";
-      const maskBlob = await exportFeatheredMaskBlob();
+      progressText.textContent = "正在上传蒙版到 ComfyUI…";
+      const stitchOn = Boolean(document.getElementById("gen-crop-stitch")?.checked);
+      const maskBlob = await exportFeatheredMaskBlob(stitchOn);
       const mfd = new FormData();
       mfd.append("file", maskBlob, "inpaint_mask.png");
       const maskRes = await api("/api/generation/upload-image", { method: "POST", body: mfd });
