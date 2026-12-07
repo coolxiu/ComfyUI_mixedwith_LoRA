@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import re
 import textwrap
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 from backend.core.config import AppConfig
 from backend.core.gpu_lock import SingleGPULock
@@ -358,6 +359,84 @@ class ComfyUIClient:
             raise ValueError("生成中，完成后才能删除。")
         self.db.execute("DELETE FROM generation_jobs WHERE id = ?", (job_id,))
 
+    async def _prepare_crop_and_stitch(
+        self, input_name: str, mask_name: str
+    ) -> Optional[Tuple[str, str, Image.Image, Image.Image, Tuple[int, int, int, int]]]:
+        """Crop around the painted mask bbox with generous context and upscale to 1024px."""
+        input_path = self.inputs_dir / input_name
+        mask_path = self.inputs_dir / mask_name
+        if not input_path.exists() or not mask_path.exists():
+            return None
+
+        orig_img = ImageOps.exif_transpose(Image.open(input_path)).convert("RGB")
+        w, h = orig_img.size
+        mask_img = Image.open(mask_path).convert("L")
+        if mask_img.size != (w, h):
+            mask_img = mask_img.resize((w, h), Image.Resampling.BILINEAR)
+
+        bbox = mask_img.point(lambda p: 255 if p > 12 else 0).getbbox()
+        if not bbox:
+            return None
+
+        bx0, by0, bx1, by1 = bbox
+        bw, bh = bx1 - bx0, by1 - by0
+        cx, cy = (bx0 + bx1) / 2.0, (by0 + by1) / 2.0
+        # Generous context window (~2.2x mask span) so hair, neck, shoulders & lighting match seamlessly
+        side = max(bw, bh) * 2.2
+        side = max(side, min(w, h, 256))
+        side = min(side, max(w, h))
+
+        x0 = max(0, int(round(cx - side / 2.0)))
+        y0 = max(0, int(round(cy - side / 2.0)))
+        x1 = min(w, int(round(cx + side / 2.0)))
+        y1 = min(h, int(round(cy + side / 2.0)))
+        # Keep box valid
+        if (x1 - x0) < 32 or (y1 - y0) < 32:
+            return None
+
+        crop_box = (x0, y0, x1, y1)
+        crop_img = orig_img.crop(crop_box)
+        crop_mask = mask_img.crop(crop_box)
+
+        cw, ch = crop_img.size
+        target_long = 1024
+        scale = target_long / float(max(cw, ch))
+        up_w = max(64, int(round(cw * scale / 16.0)) * 16)
+        up_h = max(64, int(round(ch * scale / 16.0)) * 16)
+
+        up_img = crop_img.resize((up_w, up_h), Image.Resampling.LANCZOS)
+        up_mask = crop_mask.resize((up_w, up_h), Image.Resampling.BILINEAR)
+
+        img_buf = io.BytesIO()
+        up_img.save(img_buf, format="PNG")
+        mask_buf = io.BytesIO()
+        up_mask.convert("RGB").save(mask_buf, format="PNG")
+
+        up_img_res = await self.upload_input_image("crop_input.png", img_buf.getvalue())
+        up_mask_res = await self.upload_input_image("crop_mask.png", mask_buf.getvalue())
+        return up_img_res["filename"], up_mask_res["filename"], orig_img, mask_img, crop_box
+
+    def _stitch_refined_patch(
+        self,
+        output_path: Path,
+        orig_img: Image.Image,
+        mask_img: Image.Image,
+        crop_box: Tuple[int, int, int, int],
+    ) -> None:
+        """Downscale refined high-res patch and feather-blend it back onto the original full image."""
+        x0, y0, x1, y1 = crop_box
+        cw, ch = x1 - x0, y1 - y0
+        refined = Image.open(output_path).convert("RGB").resize((cw, ch), Image.Resampling.LANCZOS)
+        alpha = mask_img.crop(crop_box)
+        feather_r = max(3, min(cw, ch) // 36)
+        soft_alpha = alpha.filter(ImageFilter.GaussianBlur(radius=feather_r))
+
+        stitched = orig_img.copy()
+        base_region = stitched.crop(crop_box)
+        blended = Image.composite(refined, base_region, soft_alpha)
+        stitched.paste(blended, (x0, y0))
+        stitched.save(output_path, format="PNG")
+
     def _resolve_lora_name(self, lora_id: Optional[str], fallback_name: Optional[str] = None) -> str:
         if lora_id:
             lora = self.lora_sync.get_lora(lora_id)
@@ -384,6 +463,15 @@ class ComfyUIClient:
                 f"Workflow template '{payload.template_name}' requires a mask_image (paint the region to edit first)."
             )
 
+        effective_input_img = input_img
+        effective_mask_img = mask_img
+        stitch_ctx: Optional[Tuple[Image.Image, Image.Image, Tuple[int, int, int, int]]] = None
+        if payload.crop_and_stitch and "INPUT_IMAGE" in placeholders and "MASK_IMAGE" in placeholders:
+            prep = await self._prepare_crop_and_stitch(input_img, mask_img)
+            if prep is not None:
+                effective_input_img, effective_mask_img, orig_im, mask_im, crop_box = prep
+                stitch_ctx = (orig_im, mask_im, crop_box)
+
         strengths = payload.strength_sweep if payload.strength_sweep else [payload.lora_strength]
 
         def _build_values(primary_strength: float) -> Dict[str, Any]:
@@ -396,8 +484,8 @@ class ComfyUIClient:
                 "LORA_2_STRENGTH": float(payload.lora_2_strength if lora_2_filename else 0.0),
                 "LORA_3_NAME": lora_3_filename or lora_filename,
                 "LORA_3_STRENGTH": float(payload.lora_3_strength if lora_3_filename else 0.0),
-                "INPUT_IMAGE": input_img,
-                "MASK_IMAGE": mask_img,
+                "INPUT_IMAGE": effective_input_img,
+                "MASK_IMAGE": effective_mask_img,
                 "POSE_IMAGE": pose_img,
                 "DENOISE": float(payload.denoise),
                 "CONTROLNET_STRENGTH": float(payload.controlnet_strength),
@@ -466,6 +554,8 @@ class ComfyUIClient:
                         template_name=payload.template_name,
                         extra_info=extra_mock_lines,
                     )
+                    if stitch_ctx is not None:
+                        self._stitch_refined_patch(job_dir / fname, *stitch_ctx)
                     last_prompt_id = f"mock_{job_id}_{idx}"
                     images_out.append(
                         {
@@ -479,6 +569,8 @@ class ComfyUIClient:
                     prompt_id, saved = await self._run_live_comfy(rendered, job_dir, f"s{idx}_{strength:.2f}")
                     last_prompt_id = prompt_id
                     for fname in saved:
+                        if stitch_ctx is not None:
+                            self._stitch_refined_patch(job_dir / fname, *stitch_ctx)
                         images_out.append(
                             {
                                 "filename": fname,

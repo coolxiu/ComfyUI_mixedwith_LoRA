@@ -98,6 +98,7 @@ class GenerationCreate(BaseModel):
     lora_3_strength: float = Field(default=0.0, ge=0.0, le=2.0)
     input_image: Optional[str] = None
     mask_image: Optional[str] = None
+    crop_and_stitch: bool = False
     pose_image: Optional[str] = None
     denoise: float = Field(default=0.80, ge=0.05, le=1.0)
     controlnet_strength: float = Field(default=0.75, ge=0.0, le=2.0)

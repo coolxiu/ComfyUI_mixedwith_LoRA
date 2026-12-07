@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ComfyUI + LoRA Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261207-inpaint-mask" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261207-crop-stitch" />
 </head>
 <body>
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -272,6 +272,10 @@
               </div>
 
               <div id="mask-editor-wrap" class="mask-editor-wrap hidden">
+                <label class="mask-stitch-toggle">
+                  <input type="checkbox" id="gen-crop-stitch" checked />
+                  <span>高清裁切放大精修并自动贴回（全身照 / 小脸锁 LoRA 必开）</span>
+                </label>
                 <div class="mask-toolbar">
                   <div class="mask-tool-group">
                     <button type="button" id="mask-brush-btn" class="btn primary sm">画笔涂抹</button>
@@ -364,6 +368,6 @@
     <div class="lightbox-hint">点击任意空白处关闭预览</div>
   </div>
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261207-inpaint-mask"></script>
+  <script src="/static/app.js?v=20261207-crop-stitch"></script>
 </body>
 </html>

@@ -123,8 +123,9 @@ function syncTemplateSections() {
 
   if (needsMask) {
     const denoiseEl = document.getElementById("gen-denoise");
-    if (parseFloat(denoiseEl.value) < 0.7) {
-      denoiseEl.value = "0.90";
+    const stitchOn = Boolean(document.getElementById("gen-crop-stitch")?.checked);
+    if (stitchOn && parseFloat(denoiseEl.value) >= 0.75) {
+      denoiseEl.value = "0.58";
     }
   }
   syncExtraLoraVisibility();
@@ -962,6 +963,7 @@ document.getElementById("generate-form").addEventListener("submit", async (e) =>
         lora_3_strength: parseFloat(document.getElementById("gen-lora-3-strength").value),
         input_image: currentGenMode === "img2img" ? uploadedInputImage : null,
         mask_image: uploadedMaskImage,
+        crop_and_stitch: Boolean(needsMask && document.getElementById("gen-crop-stitch")?.checked),
         pose_image: currentGenMode === "img2img" ? uploadedPoseImage : null,
         denoise: parseFloat(document.getElementById("gen-denoise").value),
         controlnet_strength: parseFloat(document.getElementById("gen-cn-strength").value),

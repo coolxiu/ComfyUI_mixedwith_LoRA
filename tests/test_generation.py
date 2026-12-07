@@ -317,3 +317,38 @@ async def test_flux_inpaint_lora_template_and_mask_validation(tmp_path):
     assert kontext["10"]["class_type"] == "FluxKontextImageScale"
     assert kontext["12"]["class_type"] == "ReferenceLatent"
     assert kontext["7"]["inputs"]["denoise"] == 1.0
+
+    # Verify Crop-and-Stitch preserves outside pixels and stitches back to exact original WxH
+    import io
+    from PIL import Image, ImageDraw
+
+    base_im = Image.new("RGB", (600, 900), (20, 80, 180))
+    base_buf = io.BytesIO()
+    base_im.save(base_buf, format="PNG")
+    up_base = await client.upload_input_image("fullbody.png", base_buf.getvalue())
+
+    mask_im = Image.new("RGB", (600, 900), (0, 0, 0))
+    ImageDraw.Draw(mask_im).ellipse((260, 220, 340, 300), fill=(255, 255, 255))
+    mask_buf = io.BytesIO()
+    mask_im.save(mask_buf, format="PNG")
+    up_mask = await client.upload_input_image("face_mask.png", mask_buf.getvalue())
+
+    stitched_job = await client.generate(
+        GenerationCreate(
+            template_name="flux_fp8_inpaint_lora.json",
+            lora_id=lora.id,
+            input_image=up_base["filename"],
+            mask_image=up_mask["filename"],
+            crop_and_stitch=True,
+            denoise=0.58,
+            prompt="little_C, gentle natural smile",
+            steps=22,
+        )
+    )
+    assert stitched_job.status == "completed"
+    out_file = tmp_path / "data" / "outputs" / stitched_job.id / stitched_job.output_images[0].filename
+    out_im = Image.open(out_file).convert("RGB")
+    assert out_im.size == (600, 900)
+    assert out_im.getpixel((10, 10)) == (20, 80, 180)
+    assert out_im.getpixel((580, 880)) == (20, 80, 180)
+    assert out_im.getpixel((300, 260)) != (20, 80, 180)
