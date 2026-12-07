@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ComfyUI + LoRA Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261204-results-width" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261207-inpaint-mask" />
 </head>
 <body>
   <div class="bg-canvas" aria-hidden="true"></div>
@@ -252,15 +252,15 @@
               </div>
             </div>
 
-            <!-- Img2Img / ControlNet controls (only in img2img mode) -->
+            <!-- Img2Img / Inpaint / ControlNet controls (only in img2img mode) -->
             <div id="img2img-section" class="sub-box hidden">
               <div class="sub-box-title">
-                <span>图生图 &amp; 姿态控制</span>
+                <span>图生图 &amp; 局部蒙版重绘</span>
                 <span class="label-hint">自动推送到 ComfyUI</span>
               </div>
               <div class="row-2">
                 <label>Denoise 重绘幅度 <input type="number" id="gen-denoise" value="0.80" step="0.01" min="0.05" max="1" /></label>
-                <label>OpenPose 强度 <input type="number" id="gen-cn-strength" value="0.75" step="0.05" min="0" max="2" /></label>
+                <label id="cn-strength-wrap">OpenPose 强度 <input type="number" id="gen-cn-strength" value="0.75" step="0.05" min="0" max="2" /></label>
               </div>
               <div class="upload-bar">
                 <input type="file" id="gen-input-img-file" accept="image/png,image/jpeg,image/webp" />
@@ -270,13 +270,32 @@
                 <img id="gen-input-thumb" class="ref-thumb hidden" src="" alt="原图预览" />
                 <div id="gen-input-img-label" class="item-meta" style="margin:0;">未上传原图</div>
               </div>
-              <div class="upload-bar">
-                <input type="file" id="gen-pose-img-file" accept="image/png,image/jpeg,image/webp" />
-                <button type="button" id="gen-upload-pose-btn" class="btn secondary sm">上传姿态图 (可选)</button>
+
+              <div id="mask-editor-wrap" class="mask-editor-wrap hidden">
+                <div class="mask-toolbar">
+                  <div class="mask-tool-group">
+                    <button type="button" id="mask-brush-btn" class="btn primary sm">画笔涂抹</button>
+                    <button type="button" id="mask-eraser-btn" class="btn secondary sm">橡皮擦</button>
+                    <button type="button" id="mask-clear-btn" class="btn secondary sm">清空</button>
+                  </div>
+                  <label class="mask-size-label">画笔 <input type="range" id="mask-brush-size" min="12" max="140" value="48" /></label>
+                </div>
+                <div id="mask-empty-hint" class="item-meta" style="margin:0;">请先上传原图，上传后直接在下方涂抹需要修改的区域（如手机 + 手 + 脸部），未涂抹区域 100% 保持原样。</div>
+                <div id="mask-stage" class="mask-stage hidden">
+                  <img id="mask-bg-img" alt="蒙版底图" draggable="false" />
+                  <canvas id="mask-canvas"></canvas>
+                </div>
               </div>
-              <div class="ref-preview-row">
-                <img id="gen-pose-thumb" class="ref-thumb hidden" src="" alt="姿态图预览" />
-                <div id="gen-pose-img-label" class="item-meta" style="margin:0;">默认复用原图</div>
+
+              <div id="pose-upload-wrap">
+                <div class="upload-bar">
+                  <input type="file" id="gen-pose-img-file" accept="image/png,image/jpeg,image/webp" />
+                  <button type="button" id="gen-upload-pose-btn" class="btn secondary sm">上传姿态图 (可选)</button>
+                </div>
+                <div class="ref-preview-row">
+                  <img id="gen-pose-thumb" class="ref-thumb hidden" src="" alt="姿态图预览" />
+                  <div id="gen-pose-img-label" class="item-meta" style="margin:0;">默认复用原图</div>
+                </div>
               </div>
             </div>
 
@@ -345,6 +364,6 @@
     <div class="lightbox-hint">点击任意空白处关闭预览</div>
   </div>
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/app.js?v=20261204-compact-results"></script>
+  <script src="/static/app.js?v=20261207-inpaint-mask"></script>
 </body>
 </html>

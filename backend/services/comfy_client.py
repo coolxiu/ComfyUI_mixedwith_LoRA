@@ -373,10 +373,15 @@ class ComfyUIClient:
 
         placeholders = self.get_template_placeholders(payload.template_name)
         input_img = sanitize_filename(payload.input_image) if payload.input_image else ""
+        mask_img = sanitize_filename(payload.mask_image) if payload.mask_image else ""
         pose_img = sanitize_filename(payload.pose_image) if payload.pose_image else input_img
         if "INPUT_IMAGE" in placeholders and not input_img:
             raise ValueError(
                 f"Workflow template '{payload.template_name}' requires an input_image (upload a reference image first)."
+            )
+        if "MASK_IMAGE" in placeholders and not mask_img:
+            raise ValueError(
+                f"Workflow template '{payload.template_name}' requires a mask_image (paint the region to edit first)."
             )
 
         strengths = payload.strength_sweep if payload.strength_sweep else [payload.lora_strength]
@@ -392,6 +397,7 @@ class ComfyUIClient:
                 "LORA_3_NAME": lora_3_filename or lora_filename,
                 "LORA_3_STRENGTH": float(payload.lora_3_strength if lora_3_filename else 0.0),
                 "INPUT_IMAGE": input_img,
+                "MASK_IMAGE": mask_img,
                 "POSE_IMAGE": pose_img,
                 "DENOISE": float(payload.denoise),
                 "CONTROLNET_STRENGTH": float(payload.controlnet_strength),

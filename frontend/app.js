@@ -6,6 +6,11 @@ let currentGenMode = "txt2img"; // "txt2img" | "img2img"
 let logEventSource = null;
 let uploadedInputImage = null;
 let uploadedPoseImage = null;
+let maskTool = "brush"; // "brush" | "eraser"
+let maskDrawing = false;
+let maskHasStrokes = false;
+let maskNaturalW = 0;
+let maskNaturalH = 0;
 
 const LOCAL_FLUX_BASE_MODEL = "D:/AI/models/FLUX.1-dev";
 
@@ -94,13 +99,34 @@ function renderTemplateOptionsForMode() {
   syncTemplateSections();
 }
 
+function getSelectedTemplateObj() {
+  const name = document.getElementById("gen-template").value;
+  return templatesCache.find((t) => t.name === name) || null;
+}
+
 function syncTemplateSections() {
   const isImgMode = currentGenMode === "img2img";
+  const tpl = getSelectedTemplateObj();
+  const placeholders = (tpl && tpl.placeholders) || [];
+  const needsMask = isImgMode && placeholders.includes("MASK_IMAGE");
+  const needsPose = isImgMode && (placeholders.includes("POSE_IMAGE") || placeholders.includes("CONTROLNET_STRENGTH"));
+  const needsLora3 = isImgMode && placeholders.includes("LORA_3_NAME");
+
   document.getElementById("img2img-section").classList.toggle("hidden", !isImgMode);
-  document.getElementById("extra-loras-wrap").classList.toggle("hidden", !isImgMode);
-  document.getElementById("lora-mode-hint").textContent = isImgMode
+  document.getElementById("extra-loras-wrap").classList.toggle("hidden", !needsLora3);
+  document.getElementById("mask-editor-wrap").classList.toggle("hidden", !needsMask);
+  document.getElementById("cn-strength-wrap").classList.toggle("hidden", !needsPose);
+  document.getElementById("pose-upload-wrap").classList.toggle("hidden", !needsPose);
+  document.getElementById("lora-mode-hint").textContent = needsLora3
     ? "支持 3 路 LoRA 串联精修"
     : "主人物 LoRA + 可选质感 LoRA 2";
+
+  if (needsMask) {
+    const denoiseEl = document.getElementById("gen-denoise");
+    if (parseFloat(denoiseEl.value) < 0.7) {
+      denoiseEl.value = "0.90";
+    }
+  }
   syncExtraLoraVisibility();
 }
 
@@ -711,6 +737,129 @@ async function refreshGenerations() {
   });
 }
 
+// Local Inpaint Mask Canvas Helpers
+const maskCanvas = document.getElementById("mask-canvas");
+const maskBgImg = document.getElementById("mask-bg-img");
+const maskStage = document.getElementById("mask-stage");
+const maskEmptyHint = document.getElementById("mask-empty-hint");
+
+function setMaskTool(tool) {
+  maskTool = tool;
+  document.getElementById("mask-brush-btn").className = tool === "brush" ? "btn primary sm" : "btn secondary sm";
+  document.getElementById("mask-eraser-btn").className = tool === "eraser" ? "btn primary sm" : "btn secondary sm";
+}
+
+function clearMaskCanvas() {
+  const ctx = maskCanvas.getContext("2d");
+  ctx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+  maskHasStrokes = false;
+}
+
+function initMaskStageWithUrl(url) {
+  maskBgImg.onload = () => {
+    maskNaturalW = maskBgImg.naturalWidth || 1024;
+    maskNaturalH = maskBgImg.naturalHeight || 1024;
+    const maxDim = 1400;
+    const scale = Math.min(1, maxDim / Math.max(maskNaturalW, maskNaturalH));
+    maskCanvas.width = Math.max(1, Math.round(maskNaturalW * scale));
+    maskCanvas.height = Math.max(1, Math.round(maskNaturalH * scale));
+    clearMaskCanvas();
+    maskEmptyHint.classList.add("hidden");
+    maskStage.classList.remove("hidden");
+  };
+  maskBgImg.src = url;
+}
+
+function getMaskCanvasPoint(e) {
+  const rect = maskCanvas.getBoundingClientRect();
+  return {
+    x: ((e.clientX - rect.left) / rect.width) * maskCanvas.width,
+    y: ((e.clientY - rect.top) / rect.height) * maskCanvas.height,
+  };
+}
+
+function paintMaskStroke(fromPt, toPt) {
+  const ctx = maskCanvas.getContext("2d");
+  const brushPx = parseInt(document.getElementById("mask-brush-size").value, 10) || 48;
+  const scaledRadius = Math.max(4, (brushPx / 500) * Math.max(maskCanvas.width, maskCanvas.height) * 0.5);
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = scaledRadius * 2;
+  if (maskTool === "eraser") {
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.strokeStyle = "rgba(0,0,0,1)";
+  } else {
+    ctx.globalCompositeOperation = "source-over";
+    ctx.strokeStyle = "#2563eb";
+    maskHasStrokes = true;
+  }
+  ctx.beginPath();
+  ctx.moveTo(fromPt.x, fromPt.y);
+  ctx.lineTo(toPt.x, toPt.y);
+  ctx.stroke();
+  ctx.restore();
+}
+
+let lastMaskPt = null;
+maskCanvas.addEventListener("pointerdown", (e) => {
+  if (!maskCanvas.width) return;
+  maskCanvas.setPointerCapture(e.pointerId);
+  maskDrawing = true;
+  lastMaskPt = getMaskCanvasPoint(e);
+  paintMaskStroke(lastMaskPt, { x: lastMaskPt.x + 0.1, y: lastMaskPt.y + 0.1 });
+});
+maskCanvas.addEventListener("pointermove", (e) => {
+  if (!maskDrawing || !lastMaskPt) return;
+  const pt = getMaskCanvasPoint(e);
+  paintMaskStroke(lastMaskPt, pt);
+  lastMaskPt = pt;
+});
+function endMaskDraw() {
+  maskDrawing = false;
+  lastMaskPt = null;
+}
+maskCanvas.addEventListener("pointerup", endMaskDraw);
+maskCanvas.addEventListener("pointercancel", endMaskDraw);
+
+document.getElementById("mask-brush-btn").addEventListener("click", () => setMaskTool("brush"));
+document.getElementById("mask-eraser-btn").addEventListener("click", () => setMaskTool("eraser"));
+document.getElementById("mask-clear-btn").addEventListener("click", () => {
+  clearMaskCanvas();
+  showToast("已清空蒙版");
+});
+
+function exportFeatheredMaskBlob() {
+  return new Promise((resolve, reject) => {
+    const w = maskNaturalW || maskCanvas.width || 1024;
+    const h = maskNaturalH || maskCanvas.height || 1024;
+    const whiteMask = document.createElement("canvas");
+    whiteMask.width = w;
+    whiteMask.height = h;
+    const wCtx = whiteMask.getContext("2d");
+    wCtx.drawImage(maskCanvas, 0, 0, w, h);
+    wCtx.globalCompositeOperation = "source-in";
+    wCtx.fillStyle = "#ffffff";
+    wCtx.fillRect(0, 0, w, h);
+
+    const out = document.createElement("canvas");
+    out.width = w;
+    out.height = h;
+    const oCtx = out.getContext("2d");
+    oCtx.fillStyle = "#000000";
+    oCtx.fillRect(0, 0, w, h);
+    const featherPx = Math.max(8, Math.round(Math.min(w, h) * 0.014));
+    oCtx.filter = `blur(${featherPx}px)`;
+    oCtx.drawImage(whiteMask, 0, 0);
+    oCtx.filter = "none";
+
+    out.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error("蒙版导出失败"));
+    }, "image/png");
+  });
+}
+
 document.getElementById("gen-upload-input-btn").addEventListener("click", async () => {
   const input = document.getElementById("gen-input-img-file");
   if (!input.files.length) return;
@@ -723,6 +872,7 @@ document.getElementById("gen-upload-input-btn").addEventListener("click", async 
     const thumb = document.getElementById("gen-input-thumb");
     thumb.src = res.local_url;
     thumb.classList.remove("hidden");
+    initMaskStageWithUrl(res.local_url);
     showToast("原图上传成功");
   } catch (err) {
     showToast(err.message);
@@ -781,6 +931,25 @@ document.getElementById("generate-form").addEventListener("submit", async (e) =>
     }
   }, 1500);
   try {
+    const tpl = getSelectedTemplateObj();
+    const needsMask = currentGenMode === "img2img" && tpl && tpl.placeholders && tpl.placeholders.includes("MASK_IMAGE");
+    let uploadedMaskImage = null;
+    if (needsMask) {
+      if (!uploadedInputImage) {
+        throw new Error("请先上传原图后再运行局部重绘");
+      }
+      if (!maskHasStrokes) {
+        throw new Error("请先用画笔在原图上涂抹需要修改的区域（如手机 + 手 + 脸）");
+      }
+      progressText.textContent = "正在上传羽化蒙版到 ComfyUI…";
+      const maskBlob = await exportFeatheredMaskBlob();
+      const mfd = new FormData();
+      mfd.append("file", maskBlob, "inpaint_mask.png");
+      const maskRes = await api("/api/generation/upload-image", { method: "POST", body: mfd });
+      uploadedMaskImage = maskRes.filename;
+      progressText.textContent = "蒙版上传完成，正在提交工作流…";
+    }
+
     const result = await api("/api/generation/jobs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -792,6 +961,7 @@ document.getElementById("generate-form").addEventListener("submit", async (e) =>
         lora_3_id: currentGenMode === "img2img" ? (document.getElementById("gen-lora-3").value || null) : null,
         lora_3_strength: parseFloat(document.getElementById("gen-lora-3-strength").value),
         input_image: currentGenMode === "img2img" ? uploadedInputImage : null,
+        mask_image: uploadedMaskImage,
         pose_image: currentGenMode === "img2img" ? uploadedPoseImage : null,
         denoise: parseFloat(document.getElementById("gen-denoise").value),
         controlnet_strength: parseFloat(document.getElementById("gen-cn-strength").value),

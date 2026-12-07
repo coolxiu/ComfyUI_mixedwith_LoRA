@@ -233,3 +233,69 @@ def test_flux_photoreal_studio_two_pass_workflow_renders(tmp_path: Path):
     assert locked["11"]["inputs"]["lora_name"] == "flux-RealismLora.safetensors"
     assert locked["11"]["inputs"]["strength_model"] == 0.8
     assert locked["18"]["inputs"]["denoise"] == 0.18
+
+
+@pytest.mark.asyncio
+async def test_flux_inpaint_lora_template_and_mask_validation(tmp_path):
+    cfg = AppConfig(mock_comfyui=True)
+    db = Database(tmp_path / "app.db")
+    lock = SingleGPULock()
+    lora_sync = LoRASyncService(db, tmp_path / "comfy_loras")
+    lora_file = tmp_path / "little_C.safetensors"
+    lora_file.write_bytes(b"fake")
+    lora = lora_sync.register_and_sync(lora_file, name="little_C", base_model_family="flux")
+
+    client = ComfyUIClient(
+        cfg,
+        db,
+        lock,
+        lora_sync,
+        workflows_dir=Path("workflows").resolve(),
+        data_dir=tmp_path / "data",
+    )
+
+    with pytest.raises(ValueError, match="mask_image"):
+        await client.generate(
+            GenerationCreate(
+                template_name="flux_fp8_inpaint_lora.json",
+                lora_id=lora.id,
+                input_image="mirror.jpg",
+                denoise=0.90,
+                prompt="little_C, moving phone slightly lower",
+                steps=22,
+            )
+        )
+
+    job = await client.generate(
+        GenerationCreate(
+            template_name="flux_fp8_inpaint_lora.json",
+            lora_id=lora.id,
+            input_image="mirror.jpg",
+            mask_image="inpaint_mask.png",
+            denoise=0.90,
+            prompt="little_C, moving phone slightly lower",
+            steps=22,
+        )
+    )
+    assert job.status == "completed"
+    assert len(job.output_images) == 1
+
+    rendered = client.render_workflow(
+        "flux_fp8_inpaint_lora.json",
+        {
+            "PROMPT": "little_C, holding phone lower",
+            "LORA_NAME": "little_C.safetensors",
+            "LORA_STRENGTH": 0.95,
+            "LORA_2_NAME": "little_C.safetensors",
+            "LORA_2_STRENGTH": 0.0,
+            "INPUT_IMAGE": "mirror.jpg",
+            "MASK_IMAGE": "inpaint_mask.png",
+            "DENOISE": 0.9,
+            "SEED": 42,
+            "STEPS": 22,
+        },
+    )
+    assert rendered["16"]["class_type"] == "DifferentialDiffusion"
+    assert rendered["17"]["inputs"]["image"] == "inpaint_mask.png"
+    assert rendered["20"]["class_type"] == "SetLatentNoiseMask"
+    assert rendered["7"]["inputs"]["denoise"] == 0.9
