@@ -352,3 +352,23 @@ async def test_flux_inpaint_lora_template_and_mask_validation(tmp_path):
     assert out_im.getpixel((10, 10)) == (20, 80, 180)
     assert out_im.getpixel((580, 880)) == (20, 80, 180)
     assert out_im.getpixel((300, 260)) != (20, 80, 180)
+
+    allinone = client.render_workflow(
+        "flux_kontext_pose_face_allinone.json",
+        {
+            "PROMPT": "Full-body wide shot from head to shoes, remove smartphone",
+            "LORA_NAME": "little_C_a100_v3.safetensors",
+            "LORA_STRENGTH": 1.0,
+            "LORA_2_NAME": "little_C_a100_v3.safetensors",
+            "LORA_2_STRENGTH": 0.0,
+            "INPUT_IMAGE": "mirror.jpg",
+            "DENOISE": 0.72,
+            "SEED": 42,
+            "STEPS": 28,
+        },
+    )
+    assert allinone["1"]["inputs"]["unet_name"] == "flux1-dev-kontext_fp8_scaled.safetensors"
+    assert allinone["16"]["inputs"]["scale_by"] == 1.5
+    assert allinone["20"]["inputs"]["unet_name"] == "CyberRealistic_Flux_V2.5_FP8.safetensors"
+    assert allinone["27"]["class_type"] == "FaceDetailer"
+    assert allinone["27"]["inputs"]["denoise"] == 0.72
